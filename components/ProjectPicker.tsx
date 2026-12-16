@@ -1,158 +1,176 @@
 'use client';
+
 import {useEffect, useId, useRef, useState} from 'react';
 import {Icon} from './WorkUI';
+
+type Props = {
+  value: string;
+  projects: string[];
+  onSelect: (name: string) => void;
+  onCreate: (name: string) => string | null;
+  label?: string;
+  counts?: Record<string, number>;
+};
 
 export default function ProjectPicker({
   value,
   projects,
   onSelect,
   onCreate,
-}: {
-  value: string;
-  projects: string[];
-  onSelect: (project: string) => void;
-  onCreate: (name: string) => string | null;
-}) {
+  label = 'Project',
+  counts,
+}: Props) {
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
-  const createRef = useRef<HTMLInputElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const [creating, setCreating] = useState(false);
-  const [name, setName] = useState('');
+  const [filter, setFilter] = useState('');
+  const [active, setActive] = useState(0);
   const [error, setError] = useState('');
-  const [active, setActive] = useState(-1);
+  const [creating, setCreating] = useState(false);
+  const query = filter.trim().toLowerCase();
+  const matches = projects.filter((project) => project.toLowerCase().includes(query));
+  // Typing a full name and pressing Enter should win over a longer partial match.
+  const exact = matches.findIndex((name) => name.toLowerCase() === query);
+  if (exact > 0) matches.unshift(...matches.splice(exact, 1));
+  const canCreate = exact < 0;
 
-  const close = () => {
-    setOpen(false);
+  function reset() {
+    setFilter('');
+    setError('');
     setCreating(false);
-    setName('');
-    setError('');
-    setActive(-1);
-  };
+    setActive(0);
+  }
 
-  const startCreate = () => {
-    setCreating(true);
+  useEffect(() => {
+    if (!open) return;
+    function outside(event: PointerEvent) {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return;
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      setOpen(false);
+      trigger.current?.focus();
+    }
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape, true);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', escape, true);
+    };
+  }, [open]);
+
+  function select(name: string) {
     setOpen(false);
-    setError('');
-    setName('');
-    setTimeout(() => createRef.current?.focus(), 0);
-  };
+    trigger.current?.focus();
+    onSelect(name);
+  }
 
-  const submitCreate = () => {
-    const result = onCreate(name);
+  function create() {
+    if (!filter.trim()) {
+      setCreating(true);
+      root.current?.querySelector('input')?.focus();
+      return;
+    }
+    const result = onCreate(filter.trim());
     if (result) {
       setError(result);
       return;
     }
-    close();
-  };
-
-  useEffect(() => {
-    if (!open && !creating) return;
-    const onPointer = (event: MouseEvent) => {
-      if (!root.current?.contains(event.target as Node)) close();
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        close();
-        return;
-      }
-      if (!open || creating) return;
-      const last = projects.length;
-      if (event.key === 'ArrowDown') {
-        event.preventDefault();
-        setActive(current => (current + 1) % (last + 1));
-      } else if (event.key === 'ArrowUp') {
-        event.preventDefault();
-        setActive(current => (current <= 0 ? last : current - 1));
-      } else if (event.key === 'Enter' && active >= 0) {
-        event.preventDefault();
-        if (active >= last) startCreate();
-        else {
-          onSelect(projects[active]);
-          close();
-        }
-      }
-    };
-    document.addEventListener('mousedown', onPointer);
-    document.addEventListener('keydown', onKey, true);
-    return () => {
-      document.removeEventListener('mousedown', onPointer);
-      document.removeEventListener('keydown', onKey, true);
-    };
-  }, [open, creating, active, projects, onSelect]);
+    setOpen(false);
+  }
 
   return (
-    <div className={`project-picker ${open || creating ? 'is-open' : ''}`} ref={root}>
-      {creating ? (
-        <div className="project-create">
+    <div
+      className={'project-picker' + (open ? ' is-open' : '')}
+      ref={root}
+      onBlur={(event) => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node))
+          setOpen(false);
+      }}
+    >
+      <button
+        type="button"
+        className="project-trigger"
+        ref={trigger}
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        aria-label={label}
+        title={value || label}
+        onClick={() => {
+          reset();
+          setOpen(!open);
+        }}
+      >
+        <Icon name="folder" size={15} />
+        <span>{value || label}</span>
+        <Icon name="chevron" size={14} />
+      </button>
+      {open && (
+        <div className="project-menu" id={id}>
           <input
-            ref={createRef}
-            id={`${id}-create`}
-            aria-label="New project name"
-            aria-invalid={!!error}
-            aria-describedby={error ? `${id}-error` : undefined}
+            key={creating ? 'new' : 'filter'}
+            autoFocus
+            type="text"
             maxLength={80}
-            placeholder="Project name"
-            value={name}
-            onChange={event => {
-              setName(event.target.value);
-              if (error) setError('');
+            aria-label={creating ? 'New project name' : 'Find or create a project'}
+            placeholder={creating ? 'Project name' : 'Find or create…'}
+            value={filter}
+            onChange={(event) => {
+              setFilter(event.target.value);
+              setActive(0);
+              setError('');
             }}
-            onKeyDown={event => {
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
               if (event.key === 'Enter') {
                 event.preventDefault();
-                submitCreate();
+                if (creating || !matches[active]) create();
+                else select(matches[active]);
+              } else if (!creating && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+                event.preventDefault();
+                const length = matches.length + Number(canCreate);
+                const next = (active + (event.key === 'ArrowDown' ? 1 : -1) + length) % length;
+                setActive(next);
+                root.current
+                  ?.querySelectorAll('.project-option')
+                  [next]?.scrollIntoView({block: 'nearest'});
               }
             }}
           />
-          <button type="button" className="wr-text" onClick={submitCreate}>Create</button>
-        </div>
-      ) : (
-        <button
-          type="button"
-          className="project-trigger"
-          aria-haspopup="listbox"
-          aria-expanded={open}
-          aria-controls={`${id}-list`}
-          aria-label="Project"
-          onClick={() => setOpen(current => !current)}
-        >
-          <span>{value || 'General'}</span>
-          <Icon name="chevron" size={14}/>
-        </button>
-      )}
-      {open && !creating && (
-        <div className="project-menu" id={`${id}-list`} role="listbox" aria-label="Projects">
-          {projects.map((project, index) => (
+          {!creating &&
+            matches.map((name, index) => (
+              <button
+                type="button"
+                key={name}
+                className={'project-option' + (index === active ? ' is-active' : '')}
+                aria-pressed={name === value}
+                onClick={() => select(name)}
+              >
+                <span>{name}</span>
+                {counts && <small>{counts[name] || 0}</small>}
+                {value === name && <Icon name="check" size={14} />}
+              </button>
+            ))}
+          {(creating || canCreate) && (
             <button
               type="button"
-              role="option"
-              aria-selected={project === value}
-              className={`project-option ${project === value ? 'is-selected' : ''} ${index === active ? 'is-active' : ''}`}
-              key={project}
-              onMouseEnter={() => setActive(index)}
-              onClick={() => {
-                onSelect(project);
-                close();
-              }}
+              className={'project-option is-create' + (active === matches.length ? ' is-active' : '')}
+              onClick={create}
             >
-              {project}
+              <Icon name="plus" size={14} />
+              {filter.trim() ? 'Create “' + filter.trim() + '”' : 'New project'}
             </button>
-          ))}
-          <button
-            type="button"
-            className={`project-option is-create ${active === projects.length ? 'is-active' : ''}`}
-            onMouseEnter={() => setActive(projects.length)}
-            onClick={startCreate}
-          >
-            <Icon name="plus" size={14}/> New project
-          </button>
+          )}
+          {error && (
+            <p className="project-error" role="alert">
+              {error}
+            </p>
+          )}
         </div>
       )}
-      {error && <p className="project-error" id={`${id}-error`}>{error}</p>}
     </div>
   );
 }

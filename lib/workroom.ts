@@ -4,7 +4,7 @@ export type RepeatFreq = 'weekly' | 'weekdays' | 'biweekly' | 'monthly';
 export type TaskKind = 'task' | 'meeting' | 'group';
 export type Step = { id: string; title: string; done: boolean; parentId: string | null };
 export type WorkTask = { id: string; title: string; project: string; priority: Priority; done: boolean; dueAt: string; remindAt: string; notifiedAt: string; minutes: number; body: string; steps: Step[]; noteId: string | null; createdAt: string; completedAt: string; sample?: boolean; today?: string; repeat?: RepeatFreq | ''; seriesId?: string; parentId?: string | null; kind?: TaskKind };
-export type WorkNote = { id: string; title: string; body: string; createdAt: string; datedAt?: string; sample?: boolean };
+export type WorkNote = { id: string; title: string; body: string; createdAt: string; project?: string; datedAt?: string; sample?: boolean };
 export const REPEAT_OPTIONS: {value: RepeatFreq | ''; label: string}[] = [
   {value: '', label: 'Does not repeat'},
   {value: 'weekly', label: 'Weekly'},
@@ -166,16 +166,34 @@ export function addBundleChild(state: WorkState, parentId: string, title: string
   const task = {...emptyTask(title.trim() || (isMeetingTask(parent) ? 'New action item' : 'New task'), id()), project: parent.project, parentId: parent.id, noteId: parent.noteId};
   return {...state, tasks: syncMeetingParents([task, ...state.tasks])};
 }
-export function deleteProject(state: WorkState, name: string, fallback = 'General'): {ok: true; state: WorkState; moved: string[]} | {ok: false; error: string} {
+// Older notes predate project assignment. Use the linked meeting when available.
+export function noteProject(note: WorkNote, tasks: WorkTask[]): string {
+  return note.project || meetingParentForNote(tasks, note.id)?.project ||
+    tasks.find(task => task.noteId === note.id)?.project || 'General';
+}
+
+export function deleteProject(state: WorkState, name: string, fallback = 'General'): {ok: true; state: WorkState; moved: string[]; movedNotes: string[]} | {ok: false; error: string} {
   if (name === 'General' || name === fallback) return {ok: false, error: 'The General project cannot be deleted.'};
   if (!state.projects.includes(name)) return {ok: false, error: 'That project is not in this workspace.'};
   const moved = state.tasks.filter(t => t.project === name).map(t => t.id);
-  return {ok: true, moved, state: {...state, projects: state.projects.filter(p => p !== name), tasks: state.tasks.map(t => t.project === name ? {...t, project: fallback} : t)}};
+  const movedNotes = state.notes.filter(note => note.project === name).map(note => note.id);
+  return {ok: true, moved, movedNotes, state: {
+    ...state,
+    projects: state.projects.filter(p => p !== name),
+    tasks: state.tasks.map(t => t.project === name ? {...t, project: fallback} : t),
+    notes: state.notes.map(note => note.project === name ? {...note, project: fallback} : note),
+  }};
 }
-export function restoreProject(state: WorkState, name: string, taskIds: string[]): WorkState {
+export function restoreProject(state: WorkState, name: string, taskIds: string[], noteIds: string[] = []): WorkState {
   if (!name || name === 'General') return state;
   const ids = new Set(taskIds);
-  return {...state, projects: state.projects.includes(name) ? state.projects : [...state.projects, name], tasks: state.tasks.map(t => ids.has(t.id) ? {...t, project: name} : t)};
+  const restoredNotes = new Set(noteIds);
+  return {
+    ...state,
+    projects: state.projects.includes(name) ? state.projects : [...state.projects, name],
+    tasks: state.tasks.map(t => ids.has(t.id) ? {...t, project: name} : t),
+    notes: state.notes.map(n => restoredNotes.has(n.id) ? {...n, project: name} : n),
+  };
 }
 export function captureMeeting(text: string, options: {title: string; project: string; priority: Priority; dueAt: string; remindAt: string; noteId: string | null}, id: () => string): WorkTask[] {
   const parent: WorkTask = {...emptyTask(options.title.trim() || 'Untitled meeting', id()), kind: 'meeting', project: options.project, noteId: options.noteId, dueAt: '', remindAt: '', repeat: '', minutes: 25};
@@ -271,7 +289,7 @@ export function isWorkState(v:unknown):v is WorkState {
   const kind=(v:unknown)=>v===undefined||v==='task'||v==='meeting'||v==='group';
   const parentRef=(v:unknown)=>v===undefined||v===null||typeof v==='string';
   if(w.version!==2||typeof w.name!=='string'||!Array.isArray(w.projects)||!w.projects.every(nonempty)||!w.projects.includes('General')||!unique(w.projects)||!Array.isArray(w.tasks)||!Array.isArray(w.notes)||!Array.isArray(w.alerts))return false;
-  if(!w.notes.every(n=>n&&nonempty(n.id)&&typeof n.title==='string'&&typeof n.body==='string'&&nonempty(n.createdAt)&&date(n.createdAt)&&(n.datedAt===undefined||dayKey(n.datedAt))&&sample(n.sample))||!unique(w.notes.map(n=>n.id)))return false;
+  if(!w.notes.every(n=>n&&nonempty(n.id)&&typeof n.title==='string'&&typeof n.body==='string'&&nonempty(n.createdAt)&&date(n.createdAt)&&(n.datedAt===undefined||dayKey(n.datedAt))&&(n.project===undefined||w.projects.includes(n.project))&&sample(n.sample))||!unique(w.notes.map(n=>n.id)))return false;
   if(!w.tasks.every(t=>t&&nonempty(t.id)&&typeof t.title==='string'&&typeof t.body==='string'&&w.projects.includes(t.project)&&['High','Medium','Low'].includes(t.priority)&&typeof t.done==='boolean'&&date(t.dueAt)&&date(t.remindAt)&&date(t.notifiedAt)&&nonempty(t.createdAt)&&date(t.createdAt)&&date(t.completedAt)&&(t.noteId===null||w.notes.some(n=>n.id===t.noteId))&&typeof t.minutes==='number'&&Number.isFinite(t.minutes)&&t.minutes>=0&&t.minutes<=600&&sample(t.sample)&&(t.today===undefined||dayKey(t.today))&&repeat(t.repeat)&&(t.seriesId===undefined||typeof t.seriesId==='string')&&kind(t.kind)&&parentRef(t.parentId)&&Array.isArray(t.steps)&&t.steps.every(s=>s&&nonempty(s.id)&&typeof s.title==='string'&&typeof s.done==='boolean'&&(s.parentId===null||typeof s.parentId==='string'))))return false;
   const tasksById=new Map(w.tasks.map(t=>[t.id,t]));
   for(const t of w.tasks){

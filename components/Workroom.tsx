@@ -1,86 +1,1234 @@
 'use client';
-import {useEffect,useRef,useState} from 'react';
-import {addBundleChild,deleteProject,groupTasks,groupingProject,isBundleTask,isGroupTask,matchingNotes,isTodayEntry,isMeetingTask,isMeetingComplete,childTasks,restoreProject,captureTasks,captureMeeting,withNoteActions,applyMeetingCompletion,selectionSpansProjects,syncMeetingParents,ungroupTasks,matchesSearch,Alert,applyDueChange,calendarDay,createProjectName,dueAtForDay,dueReminders,emptyTask,focusMinutes,groupCapturePreview,isRepeatFreq,isWorkState,noteDayLabel,parseCapture,Priority,rescheduleToDay,rollRepeatingTask,skipRepeat,toLocalDateTime,WorkNote,WorkState,WorkTask} from '@/lib/workroom';
-import {buildTaskList,emptyCopy,FilterChip,GroupBy,isSmart,isTaskSurface,loadListPrefs,parsePlace,placeId,placeTitle,Place,projectNameOf,projectOpenCount,quietGroup,saveListPrefs,SmartPlace,SortMode,tasksPlace} from '@/lib/workroom-views';
-import {Icon,Modal} from './WorkUI';
-import CaptureActionItems from './CaptureActionItems';
+import {useEffect, useRef, useState, useMemo} from 'react';
+import {
+  addBundleChild,
+  deleteProject,
+  groupTasks,
+  groupingProject,
+  isBundleTask,
+  isGroupTask,
+  noteProject,
+  isTodayEntry,
+  isMeetingTask,
+  isMeetingComplete,
+  childTasks,
+  restoreProject,
+  withNoteActions,
+  applyMeetingCompletion,
+  selectionSpansProjects,
+  syncMeetingParents,
+  ungroupTasks,
+  applyDueChange,
+  calendarDay,
+  createProjectName,
+  dueAtForDay,
+  focusMinutes,
+  isRepeatFreq,
+  isWorkState,
+  rescheduleToDay,
+  rollRepeatingTask,
+  skipRepeat,
+  toLocalDateTime,
+  WorkNote,
+  WorkState,
+  WorkTask,
+} from '@/lib/workroom';
+import {
+  FilterChip,
+  GroupBy,
+  isSmart,
+  isNotesPlace,
+  isTaskSurface,
+  loadListPrefs,
+  parsePlace,
+  placeId,
+  placeTitle,
+  Place,
+  projectNameOf,
+  projectOpenCounts,
+  saveListPrefs,
+  SmartPlace,
+  SortMode,
+  tasksPlace,
+} from '@/lib/workroom-views';
+import {Icon, Modal} from './WorkUI';
+import CaptureDialog from './CaptureDialog';
+import WorkroomNotes from './WorkroomNotes';
+import WorkspaceHeader from './WorkspaceHeader';
+import WorkspaceSearch from './WorkspaceSearch';
+import {prependItems, quickItems, QuickEntry} from '@/lib/workroom-capture';
 import CreateMenu from './CreateMenu';
 import DisplayMenu, {ActiveChips} from './DisplayMenu';
 import PlaceRow from './PlaceRow';
 import ProjectPicker from './ProjectPicker';
 import TaskComposer from './TaskComposer';
-import TaskDetails, {ReminderPresets} from './TaskDetails';
+import TaskDetails from './TaskDetails';
+import TaskGroups from './TaskGroups';
 import WorkTaskRow from './WorkTaskRow';
 import WorkroomCalendar from './WorkroomCalendar';
+import {useWorkroomClock} from '@/lib/use-workroom-clock';
 import {useWorkroomStore} from '@/lib/use-workroom-store';
 import {WorkroomAccount} from './WorkroomAccount';
 
-function when(value:string,now:number){if(!value)return 'No date';const d=new Date(value),today=toLocalDateTime(new Date(now)).slice(0,10);const date=value.slice(0,10);return `${date===today?'Today':d.toLocaleDateString('en-US',{month:'short',day:'numeric'})}, ${d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})}`;}
-function formatTime(seconds:number){return `${Math.floor(seconds/60).toString().padStart(2,'0')}:${Math.floor(seconds%60).toString().padStart(2,'0')}`;}
-export default function Workroom({userId,email}:{userId:string|null;email?:string}){
-  const {data,setData,saveError,status,retry,importDevice,restoreBackup,pending}=useWorkroomStore(userId);const dataRef=useRef(data);dataRef.current=data;
-  const [place,setPlace]=useState<Place>(tasksPlace());const [selected,setSelected]=useState<string|null>(null);const [search,setSearch]=useState('');const [chips,setChips]=useState<FilterChip[]>([]);const [sort,setSort]=useState<SortMode>('recommended');
-  const [modal,setModal]=useState<'capture'|'settings'|'newTask'|'project'|null>(null);const [alertsOpen,setAlertsOpen]=useState(false);const [toast,setToast]=useState('');const [now,setNow]=useState(Date.now());const [permission,setPermission]=useState<string>('default');
-  const [noteId,setNoteId]=useState<string|null>(null);const [captureTitle,setCaptureTitle]=useState('');const [captureNotes,setCaptureNotes]=useState('');const [captureText,setCaptureText]=useState('');const [captureProject,setCaptureProject]=useState('General');const [capturePriority,setCapturePriority]=useState<Priority>('Medium');  const [captureDue,setCaptureDue]=useState('');const [captureReminder,setCaptureReminder]=useState('');const [captureDatedAt,setCaptureDatedAt]=useState('');const [projectName,setProjectName]=useState('');
-  const [monthDay,setMonthDay]=useState('');const [undo,setUndo]=useState<WorkTask[]|null>(null);const [calUndo,setCalUndo]=useState<{id:string;dueAt:string;remindAt:string;notifiedAt:string}|null>(null);const [projectUndo,setProjectUndo]=useState<{name:string;taskIds:string[]}|null>(null);const [expanded,setExpanded]=useState<Record<string,boolean>>({});const [showCompleted,setShowCompleted]=useState(false);const [grouping,setGrouping]=useState(false);const [groupPick,setGroupPick]=useState<string[]>([]);const [groupName,setGroupName]=useState('');const [groupBy,setGroupBy]=useState<GroupBy>('none');const [detailsParked,setDetailsParked]=useState(false);const [composerFocus,setComposerFocus]=useState(0);const [pendingPlace,setPendingPlace]=useState<string|null>(null);const [prefsReady,setPrefsReady]=useState(false);const lastTaskPlace=useRef<Place>(tasksPlace());const searchRef=useRef<HTMLInputElement>(null);const importRef=useRef<HTMLInputElement>(null);const noteRef=useRef<HTMLTextAreaElement>(null);
-  useEffect(()=>{setPermission('Notification' in window?Notification.permission:'unsupported');},[]);
-  useEffect(()=>{const prefs=loadListPrefs();if(prefs){setSort(prefs.sort);setGroupBy(prefs.groupBy);setShowCompleted(prefs.showCompleted);setPendingPlace(prefs.place);}setPrefsReady(true);},[]);
-  useEffect(()=>{if(!data||pendingPlace===null)return;const next=parsePlace(pendingPlace,data.projects);setPlace(next);if(isTaskSurface(next))lastTaskPlace.current=next;setPendingPlace(null);},[data,pendingPlace]);
-  useEffect(()=>{if(!prefsReady||pendingPlace!==null)return;saveListPrefs({place:placeId(place),sort,groupBy,showCompleted});},[place,sort,groupBy,showCompleted,prefsReady,pendingPlace]);
-  useEffect(()=>{const key=(e:KeyboardEvent)=>{if((e.metaKey||e.ctrlKey)&&e.key==='k'){e.preventDefault();searchRef.current?.focus();}if((e.metaKey||e.ctrlKey)&&e.shiftKey&&e.key.toLowerCase()==='m'){e.preventDefault();setModal('capture');}if(e.key==='Escape'&&grouping){e.preventDefault();setGrouping(false);setGroupPick([]);setGroupName('');}};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);},[grouping]);
-  useEffect(()=>{if(!toast)return;const id=setTimeout(()=>setToast(''),5000);return()=>clearTimeout(id);},[toast]);
-  useEffect(()=>{const timer=setInterval(()=>{const stamp=Date.now();setNow(stamp);const current=dataRef.current;if(!current)return;const due=dueReminders(current.tasks,stamp);const timerFinished=current.timer?.endsAt&&current.timer.endsAt<=stamp;const fresh:Alert[]=due.map(t=>({id:crypto.randomUUID(),taskId:t.id,title:t.title,at:new Date(stamp).toISOString(),read:false}));if(timerFinished){const t=current.tasks.find(t=>t.id===current.timer?.taskId);fresh.push({id:crypto.randomUUID(),taskId:t?.id||null,title:`Focus session complete${t?`: ${t.title}`:''}`,at:new Date(stamp).toISOString(),read:false});}if(!fresh.length)return;const ids=new Set(due.map(t=>t.id));setData(d=>d?{...d,tasks:d.tasks.map(t=>ids.has(t.id)?{...t,notifiedAt:new Date(stamp).toISOString()}:t),alerts:[...fresh,...d.alerts].slice(0,100),timer:timerFinished?null:d.timer}:d);setToast(fresh.length>1?`${fresh.length} reminders need your attention.`:fresh[0].title);if('Notification' in window&&Notification.permission==='granted'){for(const a of fresh){try{const n=new Notification(a.title,{body:'Open Workroom to review your next step.',tag:a.id});n.onclick=()=>{window.focus();setSelected(a.taskId);n.close();};}catch{/* The in-app notification remains available. */}}}},1000);return()=>clearInterval(timer);},[setData]);
-  if(!data)return <div className="wr-loading"><span>W</span>{saveError||'Opening your workspace…'}{saveError&&<button onClick={()=>window.location.reload()}>Reload</button>}</div>;
-  const tasks=data.tasks,today=toLocalDateTime(new Date(now)).slice(0,10);const overdue=tasks.filter(t=>!isBundleTask(t)&&!t.done&&t.dueAt&&new Date(t.dueAt).getTime()<now);const currentTask=tasks.find(t=>t.id===selected);const currentNote=data.notes.find(n=>n.id===noteId);const unread=data.alerts.filter(a=>!a.read).length;const timerTask=tasks.find(t=>t.id===data.timer?.taskId);const timerSeconds=data.timer?(data.timer.endsAt?Math.max(0,Math.ceil((data.timer.endsAt-now)/1000)):data.timer.remaining):0;
-  const currentProject=projectNameOf(place);const taskSurface=isTaskSurface(place);
-  const change=(fn:(d:WorkState)=>WorkState)=>setData(d=>d?fn(d):d);
-  const patchTask=(id:string,patch:Partial<WorkTask>)=>{let rolled=false;change(d=>{const current=d.tasks.find(t=>t.id===id);if(!current)return d;const at=typeof patch.completedAt==='string'?patch.completedAt:new Date().toISOString();if(isBundleTask(current)&&patch.done!==undefined&&patch.done!==isMeetingComplete(d.tasks,current.id)){const nextTasks=applyMeetingCompletion(d.tasks,current,patch.done,at);const timed=d.timer&&(d.timer.taskId===id||childTasks(d.tasks,current.id).some(c=>c.id===d.timer?.taskId));return {...d,tasks:nextTasks,timer:patch.done&&timed?null:d.timer};}let nextTasks=d.tasks.map(t=>t.id===id?{...t,...patch}:t);if(patch.done===true&&!current.done&&isRepeatFreq(current.repeat)&&current.dueAt){nextTasks=[rollRepeatingTask(current,crypto.randomUUID()),...nextTasks];rolled=true;}nextTasks=syncMeetingParents(nextTasks,at);const notes=patch.title!=null&&isMeetingTask(current)&&current.noteId?d.notes.map(n=>n.id===current.noteId?{...n,title:patch.title||n.title}:n):d.notes;return {...d,tasks:nextTasks,notes,timer:patch.done&&d.timer?.taskId===id?null:d.timer};});if(rolled)setToast('Completed. Next occurrence is on the calendar.');};
-  const notifyPermission=async()=>{if(!('Notification' in window)){setToast('This browser supports in-app reminders only.');return;}try{const result=await Notification.requestPermission();setPermission(result);setToast(result==='granted'?'Desktop notifications enabled. Keep Workroom open for reminders.':'In-app reminders are active. Desktop notifications can be enabled in browser settings.');}catch{setToast('Desktop notifications are unavailable. In-app reminders are still active.');}};
-  const go=(next:Place)=>{setPlace(next);setSearch('');setChips([]);if(isTaskSurface(next))lastTaskPlace.current=next;if(!isSmart(next,'notes')&&!isSmart(next,'calendar'))setDetailsParked(false);};
-  const goSmart=(id:SmartPlace)=>go({kind:'smart',id});
-  const addTask=(title:string,patch:Partial<WorkTask>={})=>{const task={...emptyTask(title,crypto.randomUUID()),project:currentProject||'General',...patch};change(d=>{const note=task.noteId?d.notes.find(n=>n.id===task.noteId):null;return {...d,tasks:note?withNoteActions(d.tasks,note,[task],()=>crypto.randomUUID()):[task,...d.tasks]};});return task;};
-  const startTimer=(t:WorkTask)=>{if(isBundleTask(t)){setToast(isMeetingTask(t)?'Choose an action item to start a focus session.':'Choose a task in this group to start a focus session.');return;}if(data.timer&&data.timer.taskId!==t.id&&!window.confirm('Replace the current focus timer with this task?'))return;const minutes=focusMinutes(t.minutes);change(d=>({...d,timer:{taskId:t.id,remaining:minutes*60,endsAt:Date.now()+minutes*60000}}));setToast(`${minutes}-minute focus session started.`);};
-  const addProject=(name:string,options?:{assignToTaskId?:string;navigate?:boolean})=>{const result=createProjectName(name,data.projects);if(!result.ok){setToast(result.error);return result.error;}change(d=>({...d,projects:[...d.projects,result.name],tasks:options?.assignToTaskId?d.tasks.map(t=>t.id===options.assignToTaskId?{...t,project:result.name}:t):d.tasks}));if(options?.navigate){go({kind:'project',name:result.name});setComposerFocus(n=>n+1);}return null;};
-  const removeProject=()=>{if(!currentProject||currentProject==='General')return;const count=tasks.filter(t=>t.project===currentProject).length;if(!window.confirm(count?`Delete “${currentProject}”? ${count} task${count===1?'':'s'} will move to General.`:`Delete “${currentProject}”?`))return;const result=deleteProject(data,currentProject);if(!result.ok){setToast(result.error);return;}setProjectUndo({name:currentProject,taskIds:result.moved});setUndo(null);setCalUndo(null);change(()=>result.state);go(tasksPlace());setToast(`Project deleted. ${result.moved.length?`${result.moved.length} task${result.moved.length===1?'':'s'} moved to General.`:'It had no tasks.'}`);};
-  const addMeetingAction=(title:string)=>{if(!currentTask||!isBundleTask(currentTask))return;change(d=>addBundleChild(d,currentTask.id,title,()=>crypto.randomUUID()));};
-  const toggleTask=(t:WorkTask)=>{if(isBundleTask(t)){const complete=!isMeetingComplete(tasks,t.id);patchTask(t.id,{done:complete,completedAt:complete?new Date().toISOString():''});if(complete&&childTasks(tasks,t.id).some(c=>!c.done&&isRepeatFreq(c.repeat)&&c.dueAt))return;setToast(complete?(isMeetingTask(t)?'Meeting and action items completed.':'Group completed.'):(isMeetingTask(t)?'Meeting reopened.':'Group reopened.'));return;}patchTask(t.id,{done:!t.done,completedAt:t.done?'':new Date().toISOString(),...(!t.done?{steps:t.steps.map(s=>({...s,done:true}))}:{})});if(!t.done&&isRepeatFreq(t.repeat)&&t.dueAt)return;setToast(t.done?'Task reopened.':'Task and checklist completed.');};
-  const removeTask=()=>{if(!currentTask)return;const bundled=isBundleTask(currentTask);const removed=bundled?[currentTask,...childTasks(tasks,currentTask.id)]:[currentTask];if(bundled&&removed.length>1&&!window.confirm(`Delete this ${isMeetingTask(currentTask)?'meeting':'group'} and ${removed.length-1} task${removed.length===2?'':'s'}?`))return;setUndo(removed);const ids=new Set(removed.map(t=>t.id));change(d=>({...d,tasks:syncMeetingParents(d.tasks.filter(t=>!ids.has(t.id))),timer:d.timer&&ids.has(d.timer.taskId)?null:d.timer}));setSelected(null);setToast(isMeetingTask(currentTask)?'Meeting deleted. You can undo this below.':isGroupTask(currentTask)?'Group deleted. You can undo this below.':'Task deleted. You can undo this below.');};
-  const dissolveGroup=()=>{if(!currentTask||!isGroupTask(currentTask))return;const id=currentTask.id;change(d=>ungroupTasks(d,id));setSelected(null);setToast('Group removed. Tasks are back in the list.');};
-  const groupingProjectName=currentProject||'';
-  const submitGroup=()=>{if(selectionSpansProjects(data.tasks,groupPick)&&!window.confirm(`Move these into ${groupingProject(data.tasks,groupPick,groupingProjectName)}?`))return;const result=groupTasks(data,groupPick,groupName,()=>crypto.randomUUID(),groupingProjectName);if(!result.ok){setToast(result.error);return;}change(()=>result.state);setExpanded(e=>({...e,[result.groupId]:true}));setGrouping(false);setGroupPick([]);setGroupName('');setSelected(result.groupId);setToast('Group created.');};
-  const openCapture=(type:'capture'|'newTask',due='')=>{setCaptureTitle('');setCaptureNotes('');setCaptureText('');setCaptureProject(currentProject||'General');setCapturePriority('Medium');setCaptureDue(due);setCaptureReminder('');setCaptureDatedAt(monthDay||today);setModal(type);};
-  const saveCapture=()=>{if(!captureText.trim()&&!captureTitle.trim()&&!captureNotes.trim())return;const isMeeting=modal==='capture';const newNote:WorkNote|null=isMeeting?{id:crypto.randomUUID(),title:captureTitle.trim()||'Untitled meeting',body:captureNotes,createdAt:new Date().toISOString(),...(captureDatedAt?{datedAt:captureDatedAt}:{})}:null;const added=isMeeting&&parseCapture(captureText).some((l,i)=>l.indent===0||i===0)?captureMeeting(captureText,{title:newNote?.title||'Untitled meeting',project:captureProject,priority:capturePriority,dueAt:captureDue,remindAt:captureReminder,noteId:newNote?.id||null},()=>crypto.randomUUID()):captureTasks(captureText,{project:captureProject,priority:capturePriority,dueAt:captureDue,remindAt:captureReminder,noteId:newNote?.id||null},()=>crypto.randomUUID());change(d=>({...d,tasks:[...added,...d.tasks],notes:newNote?[newNote,...d.notes]:d.notes}));const parent=added.find(t=>isMeetingTask(t));if(parent)setExpanded(e=>({...e,[parent.id]:true}));if(added.length){setSelected(null);if(isSmart(place,'calendar')&&captureDue)setMonthDay(calendarDay(captureDue));}else if(newNote){setNoteId(newNote.id);goSmart('notes');}setModal(null);const actions=added.filter(t=>!isMeetingTask(t)).length;setToast(`${newNote?'Meeting saved. ':''}${actions?`${actions} action item${actions===1?'':'s'} ready to work on.`:''}`);};
-  const addNote=()=>{const note:WorkNote={id:crypto.randomUUID(),title:'Untitled note',body:'',createdAt:new Date().toISOString()};change(d=>({...d,notes:[note,...d.notes]}));setNoteId(note.id);goSmart('notes');};
-  const patchNote=(patch:Partial<WorkNote>)=>change(d=>({...d,notes:d.notes.map(n=>n.id===noteId?{...n,...patch}:n),tasks:patch.title!=null?d.tasks.map(t=>isMeetingTask(t)&&t.noteId===noteId?{...t,title:patch.title||t.title}:t):d.tasks}));
-  const backup=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=`workroom-${today}.json`;a.click();URL.revokeObjectURL(url);setToast('Workspace backup exported.');};
-  const list=buildTaskList({tasks,place,search,chips,sort,groupBy,showCompleted,today,now});
-  const empty=emptyCopy(place,search,chips.length>0);
-  const todayCount=tasks.filter(t=>isTodayEntry(t,today)&&!t.done).length;
-  const projectCounts=Object.fromEntries(data.projects.map(name=>[name,projectOpenCount(tasks,name,today)]));
-  const isRowExpanded=(t:WorkTask)=>!!expanded[t.id]||(!!search&&isBundleTask(t)&&childTasks(tasks,t.id).some(c=>matchesSearch(c,tasks,search)));
-  const foundNotes=matchingNotes(data.notes,search);
-  const capturePreview=parseCapture(captureText);const captureCount=capturePreview.filter((l,i)=>l.indent===0||i===0).length;
-  const renderRow=(t:WorkTask)=><WorkTaskRow key={t.id} task={t} tasks={tasks} notes={data.notes} now={now} today={today} selected={selected} isExpanded={isRowExpanded} onStepsChange={patchTask} fromTitle={isSmart(place,'today')?parentTaskTitle(t):undefined} when={when} onToggle={toggleTask} onOpen={id=>{setDetailsParked(false);setSelected(id);}} onExpand={id=>setExpanded(e=>({...e,[id]:!e[id]}))} onToday={item=>patchTask(item.id,{today:item.today===today?'':today})} onNote={id=>{setNoteId(id);setDetailsParked(true);goSmart('notes');}} onPriority={(item,priority)=>patchTask(item.id,{priority})} grouping={grouping} picked={groupPick.includes(t.id)} onPick={id=>setGroupPick(current=>current.includes(id)?current.filter(x=>x!==id):[...current,id])}/>;
-  function parentTaskTitle(t:WorkTask){const parent=t.parentId?tasks.find(x=>x.id===t.parentId):undefined;return parent?.title||undefined;}
-  const openProjectModal=()=>{setProjectName('');setModal('project');};
-  const startGrouping=()=>{setGrouping(true);setGroupPick([]);setGroupName('');};
-  const focusComposer=()=>{if(isSmart(place,'done'))go(tasksPlace());setComposerFocus(n=>n+1);};
-  return <div className="workroom">
-    <div className="wr-main"><header className="wr-topbar"><a className="wr-brand" href="/">workroom<span className="brand-period">.</span></a><nav className="simple-nav" aria-label="Workspace"><button className={taskSurface?'active':''} onClick={()=>{if(!taskSurface)go(lastTaskPlace.current);else if(search)go(place);}}>Tasks</button><button className={isSmart(place,'notes')?'active':''} onClick={()=>goSmart('notes')}>Notes</button><button className={isSmart(place,'calendar')?'active':''} onClick={()=>{if(!isSmart(place,'calendar'))setMonthDay(today);goSmart('calendar');}}>Calendar</button></nav><div className="topbar-tools"><div className="global-search"><Icon name="search" size={16}/><input ref={searchRef} aria-label="Search workspace" placeholder="Search" value={search} onChange={e=>setSearch(e.target.value)}/></div><button className="wr-icon notifications-button" aria-label={`Notifications, ${unread} unread`} onClick={()=>setAlertsOpen(true)}><Icon name="bell" size={18}/>{unread>0&&<i/>}</button><button className="wr-icon" aria-label="Workspace settings" onClick={()=>setModal('settings')}><Icon name="settings" size={18}/></button></div></header>
-      <main className="wr-content">{saveError&&<div className="wr-error" role="alert">{saveError}<button onClick={retry}>Retry</button><button onClick={()=>setModal('settings')}>Settings</button></div>}
-        <div className="workspace-heading"><div><h1>{placeTitle(place,search)}</h1></div><div className="heading-actions">{currentProject&&currentProject!=='General'&&<button className="wr-secondary" onClick={removeProject}><Icon name="trash" size={16}/>Delete project</button>}{isSmart(place,'notes')?<button className="wr-secondary" onClick={addNote}><Icon name="plus" size={16}/>New note</button>:isSmart(place,'calendar')?<button className="wr-secondary" onClick={()=>openCapture('newTask',dueAtForDay(monthDay||today))}><Icon name="plus" size={16}/>Add task</button>:<CreateMenu onAddTask={focusComposer} onAddSeveral={()=>openCapture('newTask')} onCaptureMeeting={()=>openCapture('capture')} onNewProject={openProjectModal} onMakeGroup={startGrouping}/>}</div></div>
-        {!search&&taskSurface&&<div className="place-toolbar"><PlaceRow place={place} projects={data.projects} projectCounts={projectCounts} todayCount={todayCount} onPlace={go} onNewProject={openProjectModal}/><DisplayMenu place={place} sort={sort} groupBy={groupBy} chips={chips} showCompleted={showCompleted} onSort={setSort} onGroupBy={setGroupBy} onChips={setChips} onShowCompleted={setShowCompleted}/>{isSmart(place,'today')&&<p className="place-hint">Choose a few things to focus on. Deadlines stay separate.</p>}<ActiveChips chips={chips} onRemove={chip=>setChips(current=>current.filter(item=>item!==chip))} onClear={()=>setChips([])}/></div>}{isSmart(place,'calendar')&&!search?<WorkroomCalendar tasks={tasks} notes={data.notes} projects={data.projects} now={now} selectedDay={monthDay||today} onSelectDay={setMonthDay} onOpenTask={id=>{setDetailsParked(false);setSelected(id);}} onOpenNote={id=>{setNoteId(id);setDetailsParked(true);goSmart('notes');}} onAddForDay={day=>openCapture('newTask',dueAtForDay(day))} onInbox={()=>goSmart('inbox')} onReschedule={(id,day)=>{const task=tasks.find(t=>t.id===id);if(!task)return;setCalUndo({id,dueAt:task.dueAt,remindAt:task.remindAt,notifiedAt:task.notifiedAt});setUndo(null);patchTask(id,applyDueChange(task,rescheduleToDay(task.dueAt,day)));setToast(`Moved to ${new Date(`${day}T12:00`).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})}.`);}} onSkip={id=>{const task=tasks.find(t=>t.id===id);if(!task)return;setCalUndo({id,dueAt:task.dueAt,remindAt:task.remindAt,notifiedAt:task.notifiedAt});setUndo(null);patchTask(id,skipRepeat(task));setToast('Skipped this occurrence.');}}/>:isSmart(place,'notes')?<div className="notes-workspace"><div className="notes-index"><div className="list-heading"><h2>Notes <span>{data.notes.length}</span></h2><button className="wr-icon" aria-label="Create note" onClick={addNote}><Icon name="plus" size={16}/></button></div>{data.notes.length===0?<div className="wr-empty small"><Icon name="note" size={25}/><h3>A home for the details.</h3><p>Create a note or capture your next meeting.</p><button className="wr-secondary" onClick={addNote}>Create note</button></div>:foundNotes.map(n=><button className={`note-index-item ${n.id===noteId?'selected':''}`} key={n.id} onClick={()=>setNoteId(n.id)}><span><Icon name="note" size={16}/><small>{noteDayLabel(n)}</small></span><strong>{n.title||'Untitled note'}</strong><p>{n.body.slice(0,100)||'Start writing…'}</p><span className="note-task-count"><Icon name="link" size={12}/>{tasks.filter(t=>t.noteId===n.id&&!isMeetingTask(t)).length} linked tasks</span></button>)}</div>{search&&!foundNotes.length&&<p role="status">No matching notes.</p>}<section className="note-editor">{currentNote?<><div className="note-editor-toolbar"><span><Icon name="note" size={15}/> NOTE / MEETING CONTEXT</span><button className="wr-icon" aria-label="Delete note" onClick={()=>{if(!window.confirm('Delete this note? Linked tasks will be kept.'))return;change(d=>({...d,notes:d.notes.filter(n=>n.id!==noteId),tasks:d.tasks.map(t=>t.noteId===noteId?{...t,noteId:null}:t)}));setNoteId(data.notes.find(n=>n.id!==noteId)?.id||null);}}><Icon name="trash" size={16}/></button></div><input className="note-title" aria-label="Note title" value={currentNote.title} onChange={e=>patchNote({title:e.target.value})}/><label className="note-meeting-date">Meeting date<input type="date" value={currentNote.datedAt||''} onChange={e=>patchNote({datedAt:e.target.value})}/></label><div className="note-date">{new Date(currentNote.createdAt).toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})} <span>·</span> Saves as you type</div><textarea ref={noteRef} className="note-body" aria-label="Note body" placeholder="Write freely. Capture decisions, questions, and context…" value={currentNote.body} onChange={e=>patchNote({body:e.target.value})}/><div className="note-convert"><span>Select text to move it into a connected action below.</span><button className="wr-secondary" onClick={()=>{const el=noteRef.current;const text=el?currentNote.body.slice(el.selectionStart,el.selectionEnd).trim():'';if(!text){setToast('Highlight the text you want to turn into a task first.');return;}const added=captureTasks(text,{project:'General',priority:'Medium',dueAt:'',remindAt:'',noteId:currentNote.id},()=>crypto.randomUUID());change(d=>({...d,tasks:withNoteActions(d.tasks,currentNote,added,()=>crypto.randomUUID()),notes:d.notes.map(n=>n.id===currentNote.id?{...n,body:n.body.slice(0,el!.selectionStart)+n.body.slice(el!.selectionEnd)}:n)}));setToast(`${added.length} linked task${added.length===1?'':'s'} created.`);}}><Icon name="plus" size={14}/> Create task from selection</button></div><div className="linked-tasks"><div className="detail-section-title"><h3>Action items <span>{tasks.filter(t=>t.noteId===noteId&&!isMeetingTask(t)).length}</span></h3><button className="wr-text" onClick={()=>{const task=addTask('New action item',{noteId:currentNote.id});setSelected(task.id);}}>Add action <Icon name="plus" size={14}/></button></div>{tasks.filter(t=>t.noteId===noteId&&!isMeetingTask(t)).map(t=><div key={t.id}><button className={`wr-check ${t.done?'checked':''}`} aria-label={`${t.done?'Reopen':'Complete'} ${t.title}`} onClick={()=>toggleTask(t)}>{t.done&&<Icon name="check" size={12}/>}</button><button className={t.done?'struck':''} onClick={()=>setSelected(t.id)}>{t.title}<Icon name="arrow" size={14}/></button></div>)}</div></>:<div className="wr-empty"><Icon name="note" size={30}/><h3>Select a note to keep going.</h3><p>Your meeting context and action items stay together here.</p></div>}</section></div>:<div className={`task-workspace ${currentTask?'with-detail':''}`}><section className="work-list">{!isSmart(place,'done')&&<TaskComposer place={place} projects={data.projects} today={today} focusSignal={composerFocus} onCreate={(title,patch)=>addTask(title,patch)} onCreateProject={name=>addProject(name)}/>}
-          {grouping&&<div className="group-select-bar" role="region" aria-label="Combine selected tasks"><span>{groupPick.length} selected</span><input aria-label="Group name" value={groupName} maxLength={80} placeholder="Group name" onChange={e=>setGroupName(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();submitGroup();}}}/><button type="button" className="wr-secondary" disabled={groupPick.length<2} onClick={submitGroup}>Combine into a group</button><button type="button" className="wr-text" onClick={()=>{setGrouping(false);setGroupPick([]);setGroupName('');}}>Done</button></div>}
-          <div className="task-groups">{search&&foundNotes.length>0&&<section className="search-notes"><h3>Notes</h3>{foundNotes.map(n=><button className="note-search-result" key={n.id} onClick={()=>{setNoteId(n.id);goSmart('notes');}}><strong>{n.title||'Untitled note'}</strong><span>{n.body.slice(0,160)}</span></button>)}</section>}{list.groups.map(([label,group])=><div className="task-group" key={label}><div className={`group-heading ${quietGroup(place,groupBy,search,label)?'quiet-group':''} ${label==='Completed'?'completed-group':''}`}><span className={label.startsWith('Overdue')?'group-dot':''}/><h3>{label}</h3><span>{group.length}</span>{label.startsWith('Overdue')&&overdue.length>0&&<small>{overdue.length} overdue</small>}</div>{group.map(renderRow)}</div>)}{!list.filtered.length&&<div className="wr-empty"><Icon name={search?'search':'check'} size={29}/><h3>{empty.title}</h3><p>{empty.body}</p><button className="wr-secondary" onClick={focusComposer}>Add task</button></div>}</div></section></div>}
-        <footer className="wr-footer"><span role="status">{status}</span></footer>
-      </main>
+function when(value: string, now: number) {
+  if (!value) return 'No date';
+  const d = new Date(value),
+    today = toLocalDateTime(new Date(now)).slice(0, 10);
+  const date = value.slice(0, 10);
+  return `${date === today ? 'Today' : d.toLocaleDateString('en-US', {month: 'short', day: 'numeric'})}, ${d.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'})}`;
+}
+function formatTime(seconds: number) {
+  return `${Math.floor(seconds / 60)
+    .toString()
+    .padStart(2, '0')}:${Math.floor(seconds % 60)
+    .toString()
+    .padStart(2, '0')}`;
+}
+export default function Workroom({userId, email}: {userId: string | null; email?: string}) {
+  const {data, setData, saveError, status, retry, importDevice, restoreBackup, pending} =
+    useWorkroomStore(userId);
+
+  const [place, setPlace] = useState<Place>(tasksPlace());
+  const [selected, setSelected] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [chips, setChips] = useState<FilterChip[]>([]);
+  const [sort, setSort] = useState<SortMode>('recommended');
+  const [modal, setModal] = useState<'capture' | 'settings' | 'newTask' | 'project' | null>(null);
+  const [alertsOpen, setAlertsOpen] = useState(false);
+  const [toast, setToast] = useState('');
+  const {now, permission, notifyPermission} = useWorkroomClock(data, setData, setToast, setSelected);
+  const [noteId, setNoteId] = useState<string | null>(null);
+  const [initialDue, setInitialDue] = useState('');
+  const [projectName, setProjectName] = useState('');
+  const [receipt, setReceipt] = useState<{
+    kind: 'task' | 'note';
+    id: string;
+    project: string;
+    count: number;
+  } | null>(null);
+  const [monthDay, setMonthDay] = useState('');
+  const [undo, setUndo] = useState<WorkTask[] | null>(null);
+  const [calUndo, setCalUndo] = useState<{
+    id: string;
+    dueAt: string;
+    remindAt: string;
+    notifiedAt: string;
+  } | null>(null);
+  const [projectUndo, setProjectUndo] = useState<{
+    name: string;
+    taskIds: string[];
+    noteIds: string[];
+  } | null>(null);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [showCompleted, setShowCompleted] = useState(false);
+  const [grouping, setGrouping] = useState(false);
+  const [groupPick, setGroupPick] = useState<string[]>([]);
+  const [groupName, setGroupName] = useState('');
+  const [groupBy, setGroupBy] = useState<GroupBy>('none');
+  const [composerFocus, setComposerFocus] = useState(0);
+  const [pendingPlace, setPendingPlace] = useState<string | null>(null);
+  const [prefsReady, setPrefsReady] = useState(false);
+  const lastTaskPlace = useRef<Place>(tasksPlace());
+  const searchRef = useRef<HTMLInputElement>(null);
+  const importRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const prefs = loadListPrefs();
+    if (prefs) {
+      setSort(prefs.sort);
+      setGroupBy(prefs.groupBy);
+      setShowCompleted(prefs.showCompleted);
+      setPendingPlace(prefs.place);
+    }
+    setPrefsReady(true);
+  }, []);
+  useEffect(() => {
+    if (!data || pendingPlace === null) return;
+    const next = parsePlace(pendingPlace, data.projects);
+    setPlace(next);
+    if (isTaskSurface(next))
+      lastTaskPlace.current = next.kind === 'project' ? {kind: 'project', name: next.name} : next;
+    setPendingPlace(null);
+  }, [data, pendingPlace]);
+  useEffect(() => {
+    if (!prefsReady || pendingPlace !== null) return;
+    saveListPrefs({place: placeId(place), sort, groupBy, showCompleted});
+  }, [place, sort, groupBy, showCompleted, prefsReady, pendingPlace]);
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (modal || selected || alertsOpen || event.isComposing || event.defaultPrevented) return;
+      const command = event.metaKey || event.ctrlKey;
+      const key = event.key.toLowerCase();
+      if (command && key === 'k') {
+        event.preventDefault();
+        searchRef.current?.focus();
+        searchRef.current?.select();
+      } else if (command && event.shiftKey && key === 'm') {
+        event.preventDefault();
+        setInitialDue('');
+        setModal('capture');
+      } else if (key === 'escape' && grouping) {
+        setGrouping(false);
+        setGroupPick([]);
+        setGroupName('');
+      } else if (
+        !command &&
+        !event.altKey &&
+        key === 'q' &&
+        !(
+          event.target instanceof HTMLElement &&
+          event.target.closest('input,textarea,select,[contenteditable]')
+        )
+      ) {
+        event.preventDefault();
+        setSearch('');
+        setComposerFocus((n) => n + 1);
+      }
+    }
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, [modal, selected, alertsOpen, grouping]);
+  useEffect(() => {
+    if (!receipt) return;
+    const id = setTimeout(() => setReceipt(null), 6000);
+    return () => clearTimeout(id);
+  }, [receipt]);
+  useEffect(() => {
+    if (data && place.kind === 'project' && !data.projects.includes(place.name)) {
+      lastTaskPlace.current = tasksPlace();
+      setPlace(tasksPlace());
+    }
+  }, [data, place]);
+  useEffect(() => {
+    if (!toast) return;
+    const id = setTimeout(() => setToast(''), 5000);
+    return () => clearTimeout(id);
+  }, [toast]);
+
+  const today = toLocalDateTime(new Date(now)).slice(0, 10);
+  const currentProject = projectNameOf(place);
+
+  const {projectCounts, todayCount} = useMemo(() => {
+    const tasks = data?.tasks || [];
+    return {
+      projectCounts: projectOpenCounts(tasks, data?.projects || []),
+      todayCount: tasks.filter((t) => isTodayEntry(t, today) && !t.done).length,
+    };
+  }, [data?.tasks, data?.projects, today]);
+  const visibleNotes = useMemo(() => {
+    const notes = data?.notes || [];
+    if (!currentProject) return notes;
+    return notes.filter((note) => noteProject(note, data?.tasks || []) === currentProject);
+  }, [data?.tasks, data?.notes, currentProject]);
+  if (!data)
+    return (
+      <div className="wr-loading">
+        <span>W</span>
+        {saveError || 'Opening your workspace…'}
+        {saveError && <button onClick={() => window.location.reload()}>Reload</button>}
+      </div>
+    );
+  const tasks = data.tasks;
+
+  const currentTask = tasks.find((t) => t.id === selected);
+  const unread = data.alerts.filter((a) => !a.read).length;
+  const timerTask = tasks.find((t) => t.id === data.timer?.taskId);
+  const timerSeconds = data.timer
+    ? data.timer.endsAt
+      ? Math.max(0, Math.ceil((data.timer.endsAt - now) / 1000))
+      : data.timer.remaining
+    : 0;
+  const taskSurface = isTaskSurface(place);
+  const query = search.trim();
+  const notesView = isNotesPlace(place);
+
+  const change = (fn: (d: WorkState) => WorkState) => setData((d) => (d ? fn(d) : d));
+  const patchTask = (id: string, patch: Partial<WorkTask>) => {
+    let rolled = false;
+    change((d) => {
+      const current = d.tasks.find((t) => t.id === id);
+      if (!current) return d;
+      const at = typeof patch.completedAt === 'string' ? patch.completedAt : new Date().toISOString();
+      if (
+        isBundleTask(current) &&
+        patch.done !== undefined &&
+        patch.done !== isMeetingComplete(d.tasks, current.id)
+      ) {
+        const nextTasks = applyMeetingCompletion(d.tasks, current, patch.done, at);
+        const timed =
+          d.timer &&
+          (d.timer.taskId === id ||
+            childTasks(d.tasks, current.id).some((c) => c.id === d.timer?.taskId));
+        return {...d, tasks: nextTasks, timer: patch.done && timed ? null : d.timer};
+      }
+      let nextTasks = d.tasks.map((t) => (t.id === id ? {...t, ...patch} : t));
+      if (patch.done === true && !current.done && isRepeatFreq(current.repeat) && current.dueAt) {
+        nextTasks = [rollRepeatingTask(current, crypto.randomUUID()), ...nextTasks];
+        rolled = true;
+      }
+      nextTasks = syncMeetingParents(nextTasks, at);
+      const notes =
+        patch.title != null && isMeetingTask(current) && current.noteId
+          ? d.notes.map((n) => (n.id === current.noteId ? {...n, title: patch.title || n.title} : n))
+          : d.notes;
+      return {
+        ...d,
+        tasks: nextTasks,
+        notes,
+        timer: patch.done && d.timer?.taskId === id ? null : d.timer,
+      };
+    });
+    if (rolled) setToast('Completed. Next occurrence is on the calendar.');
+  };
+
+  const go = (next: Place) => {
+    setPlace(next);
+    setSearch('');
+    setChips([]);
+    setReceipt(null);
+    setGrouping(false);
+    setGroupPick([]);
+    setGroupName('');
+    if (isTaskSurface(next))
+      lastTaskPlace.current = next.kind === 'project' ? {kind: 'project', name: next.name} : next;
+  };
+  const goSmart = (id: SmartPlace) => go({kind: 'smart', id});
+  function openNote(id: string) {
+    setSelected(null);
+    setNoteId(id);
+    const note = data?.notes.find((item) => item.id === id);
+    if (currentProject && note && noteProject(note, tasks) === currentProject)
+      go({kind: 'project', name: currentProject, notes: true});
+    else goSmart('notes');
+  }
+
+  function saveQuick(entry: QuickEntry) {
+    const items = quickItems(entry, () => crypto.randomUUID());
+    if (!change((state) => prependItems(state, items))) return false;
+    const first = items.notes[0] || items.tasks[0];
+    if (entry.kind === 'note') setNoteId(first.id);
+    const elsewhere =
+      entry.kind === 'note'
+        ? !notesView
+        : notesView ||
+          !taskSurface ||
+          isSmart(place, 'done') ||
+          isSmart(place, 'upcoming') ||
+          (isSmart(place, 'today') && !entry.today) ||
+          chips.length > 0;
+    if (elsewhere || (currentProject && entry.project !== currentProject)) {
+      setReceipt({
+        kind: entry.kind,
+        id: first.id,
+        project: entry.project,
+        count: items.tasks.length || 1,
+      });
+    } else setReceipt(null);
+    return true;
+  }
+  const startTimer = (t: WorkTask) => {
+    if (isBundleTask(t)) {
+      setToast(
+        isMeetingTask(t)
+          ? 'Choose an action item to start a focus session.'
+          : 'Choose a task in this group to start a focus session.',
+      );
+      return;
+    }
+    if (
+      data.timer &&
+      data.timer.taskId !== t.id &&
+      !window.confirm('Replace the current focus timer with this task?')
+    )
+      return;
+    const minutes = focusMinutes(t.minutes);
+    change((d) => ({
+      ...d,
+      timer: {taskId: t.id, remaining: minutes * 60, endsAt: Date.now() + minutes * 60000},
+    }));
+    setToast(`${minutes}-minute focus session started.`);
+  };
+  const addProject = (
+    name: string,
+    options?: {assignToTaskId?: string; assignToNoteId?: string; navigate?: boolean; notes?: boolean},
+  ) => {
+    const result = createProjectName(name, data.projects);
+    if (!result.ok) return result.error;
+    const saved = change((d) => ({
+      ...d,
+      projects: [...d.projects, result.name],
+      tasks: options?.assignToTaskId
+        ? d.tasks.map((t) => (t.id === options.assignToTaskId ? {...t, project: result.name} : t))
+        : d.tasks,
+      notes: options?.assignToNoteId
+        ? d.notes.map((n) => (n.id === options.assignToNoteId ? {...n, project: result.name} : n))
+        : d.notes,
+    }));
+    if (!saved) return 'Could not save this project. Try again.';
+    if (options?.navigate) {
+      go({kind: 'project', name: result.name, notes: options.notes});
+      setComposerFocus((n) => n + 1);
+    }
+    return null;
+  };
+  const removeProject = () => {
+    if (!currentProject || currentProject === 'General') return;
+    if (!window.confirm('Delete “' + currentProject + '”? Its tasks and notes will move to General.'))
+      return;
+    const result = deleteProject(data, currentProject);
+    if (!result.ok) {
+      setToast(result.error);
+      return;
+    }
+    if (!change(() => result.state)) return;
+    setProjectUndo({name: currentProject, taskIds: result.moved, noteIds: result.movedNotes});
+    setUndo(null);
+    setCalUndo(null);
+    go(tasksPlace());
+    setToast('Project deleted. Tasks and notes kept in General.');
+  };
+  const addMeetingAction = (title: string) => {
+    if (!currentTask || !isBundleTask(currentTask)) return;
+    change((d) => addBundleChild(d, currentTask.id, title, () => crypto.randomUUID()));
+  };
+  const toggleTask = (t: WorkTask) => {
+    if (isBundleTask(t)) {
+      const complete = !isMeetingComplete(tasks, t.id);
+      patchTask(t.id, {done: complete, completedAt: complete ? new Date().toISOString() : ''});
+      if (complete && childTasks(tasks, t.id).some((c) => !c.done && isRepeatFreq(c.repeat) && c.dueAt))
+        return;
+      setToast(
+        complete
+          ? isMeetingTask(t)
+            ? 'Meeting and action items completed.'
+            : 'Group completed.'
+          : isMeetingTask(t)
+            ? 'Meeting reopened.'
+            : 'Group reopened.',
+      );
+      return;
+    }
+    patchTask(t.id, {
+      done: !t.done,
+      completedAt: t.done ? '' : new Date().toISOString(),
+      ...(!t.done ? {steps: t.steps.map((s) => ({...s, done: true}))} : {}),
+    });
+    if (!t.done && isRepeatFreq(t.repeat) && t.dueAt) return;
+    setToast(t.done ? 'Task reopened.' : 'Task and checklist completed.');
+  };
+  const removeTask = () => {
+    if (!currentTask) return;
+    const bundled = isBundleTask(currentTask);
+    const removed = bundled ? [currentTask, ...childTasks(tasks, currentTask.id)] : [currentTask];
+    if (
+      bundled &&
+      removed.length > 1 &&
+      !window.confirm(
+        `Delete this ${isMeetingTask(currentTask) ? 'meeting' : 'group'} and ${removed.length - 1} task${removed.length === 2 ? '' : 's'}?`,
+      )
+    )
+      return;
+    setUndo(removed);
+    const ids = new Set(removed.map((t) => t.id));
+    change((d) => ({
+      ...d,
+      tasks: syncMeetingParents(d.tasks.filter((t) => !ids.has(t.id))),
+      timer: d.timer && ids.has(d.timer.taskId) ? null : d.timer,
+    }));
+    setSelected(null);
+    setToast(
+      isMeetingTask(currentTask)
+        ? 'Meeting deleted. You can undo this below.'
+        : isGroupTask(currentTask)
+          ? 'Group deleted. You can undo this below.'
+          : 'Task deleted. You can undo this below.',
+    );
+  };
+  const dissolveGroup = () => {
+    if (!currentTask || !isGroupTask(currentTask)) return;
+    const id = currentTask.id;
+    change((d) => ungroupTasks(d, id));
+    setSelected(null);
+    setToast('Group removed. Tasks are back in the list.');
+  };
+  const groupingProjectName = currentProject || '';
+  const submitGroup = () => {
+    if (
+      selectionSpansProjects(data.tasks, groupPick) &&
+      !window.confirm(`Move these into ${groupingProject(data.tasks, groupPick, groupingProjectName)}?`)
+    )
+      return;
+    const result = groupTasks(
+      data,
+      groupPick,
+      groupName,
+      () => crypto.randomUUID(),
+      groupingProjectName,
+    );
+    if (!result.ok) {
+      setToast(result.error);
+      return;
+    }
+    change(() => result.state);
+    setExpanded((e) => ({...e, [result.groupId]: true}));
+    setGrouping(false);
+    setGroupPick([]);
+    setGroupName('');
+    setSelected(result.groupId);
+    setToast('Group created.');
+  };
+  const openCapture = (type: 'capture' | 'newTask', due = '') => {
+    setInitialDue(due);
+    setModal(type);
+  };
+  const saveCapture = (added: WorkTask[], newNote: WorkNote | null) => {
+    if (!change((d) => prependItems(d, {tasks: added, notes: newNote ? [newNote] : []}))) return false;
+    const parent = added.find(isMeetingTask);
+    if (parent) setExpanded((e) => ({...e, [parent.id]: true}));
+    if (isSmart(place, 'calendar') && added[0]?.dueAt) setMonthDay(calendarDay(added[0].dueAt));
+    if (newNote && !added.length) openNote(newNote.id);
+    setModal(null);
+    const count = added.filter((t) => !isMeetingTask(t)).length;
+    setToast(
+      (newNote ? 'Meeting saved. ' : '') +
+        (count ? count + (count === 1 ? ' task added.' : ' tasks added.') : ''),
+    );
+    return true;
+  };
+  const addNote = () => {
+    const note: WorkNote = {
+      id: crypto.randomUUID(),
+      title: '',
+      body: '',
+      project: currentProject || 'General',
+      createdAt: new Date().toISOString(),
+    };
+    if (change((d) => prependItems(d, {tasks: [], notes: [note]}))) setNoteId(note.id);
+  };
+  const removeNote = (id: string) => {
+    if (!window.confirm('Delete this note? Linked tasks will be kept.')) return;
+    if (
+      change((d) => ({
+        ...d,
+        notes: d.notes.filter((n) => n.id !== id),
+        tasks: d.tasks.map((t) => (t.noteId === id ? {...t, noteId: null} : t)),
+      }))
+    )
+      setNoteId(null);
+  };
+  const patchNote = (noteId: string, patch: Partial<WorkNote>) =>
+    change((d) => ({
+      ...d,
+      notes: d.notes.map((n) => (n.id === noteId ? {...n, ...patch} : n)),
+      tasks:
+        patch.title != null
+          ? d.tasks.map((t) =>
+              isMeetingTask(t) && t.noteId === noteId ? {...t, title: patch.title || t.title} : t,
+            )
+          : d.tasks,
+    }));
+  const backup = () => {
+    const url = URL.createObjectURL(
+      new Blob([JSON.stringify(data, null, 2)], {type: 'application/json'}),
+    );
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `workroom-${today}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setToast('Workspace backup exported.');
+  };
+
+  const isRowExpanded = (t: WorkTask) => !!expanded[t.id];
+
+  const renderRow = (t: WorkTask) => (
+    <WorkTaskRow
+      key={t.id}
+      task={t}
+      tasks={tasks}
+      notes={data.notes}
+      now={now}
+      today={today}
+      selected={selected}
+      isExpanded={isRowExpanded}
+      onStepsChange={patchTask}
+      fromTitle={isSmart(place, 'today') || currentProject ? parentTaskTitle(t) : undefined}
+      when={when}
+      onToggle={toggleTask}
+      onOpen={setSelected}
+      onExpand={(id) => setExpanded((e) => ({...e, [id]: !e[id]}))}
+      onToday={(item) => patchTask(item.id, {today: item.today === today ? '' : today})}
+      onNote={openNote}
+      onProject={(name) => go({kind: 'project', name})}
+      currentProject={currentProject}
+      onPriority={(item, priority) => patchTask(item.id, {priority})}
+      grouping={grouping}
+      picked={groupPick.includes(t.id)}
+      onPick={(id) =>
+        setGroupPick((current) =>
+          current.includes(id) ? current.filter((x) => x !== id) : [...current, id],
+        )
+      }
+    />
+  );
+  function parentTaskTitle(t: WorkTask) {
+    const parent = t.parentId ? tasks.find((x) => x.id === t.parentId) : undefined;
+    return parent?.title || undefined;
+  }
+  const openProjectModal = () => {
+    setProjectName('');
+    setModal('project');
+  };
+  const startGrouping = () => {
+    setGrouping(true);
+    setGroupPick([]);
+    setGroupName('');
+  };
+  const focusComposer = () => {
+    setSearch('');
+    setComposerFocus((n) => n + 1);
+  };
+  return (
+    <div className="workroom">
+      <div className="wr-main">
+        <WorkspaceHeader
+          active={taskSurface ? 'tasks' : notesView ? 'notes' : 'calendar'}
+          onTasks={() => {
+            if (!taskSurface) go(lastTaskPlace.current);
+            else if (place.kind === 'project' && place.notes) go({kind: 'project', name: place.name});
+            else if (query) go(place);
+          }}
+          onNotes={() => goSmart('notes')}
+          onCalendar={() => {
+            if (!isSmart(place, 'calendar')) setMonthDay(today);
+            goSmart('calendar');
+          }}
+          search={search}
+          setSearch={setSearch}
+          searchRef={searchRef}
+          unread={unread}
+          onAlerts={() => setAlertsOpen(true)}
+          onSettings={() => setModal('settings')}
+        />
+        <main className="wr-content">
+          {saveError && (
+            <div className="wr-error" role="alert">
+              {saveError}
+              <button onClick={retry}>Retry</button>
+              <button onClick={() => setModal('settings')}>Settings</button>
+            </div>
+          )}
+          <div className="workspace-heading">
+            <h1>{placeTitle(place, query)}</h1>
+            {!query && (
+              <div className="heading-actions">
+                {notesView ? (
+                  <button className="wr-secondary" onClick={addNote}>
+                    <Icon name="plus" size={16} />
+                    New note
+                  </button>
+                ) : isSmart(place, 'calendar') ? (
+                  <button
+                    className="wr-secondary"
+                    onClick={() => openCapture('newTask', dueAtForDay(monthDay || today))}
+                  >
+                    <Icon name="plus" size={16} />
+                    Add to calendar
+                  </button>
+                ) : (
+                  <CreateMenu
+                    onAddTask={focusComposer}
+                    onAddSeveral={() => openCapture('newTask')}
+                    onCaptureMeeting={() => openCapture('capture')}
+                    onNewProject={openProjectModal}
+                    onMakeGroup={startGrouping}
+                    onDeleteProject={
+                      currentProject && currentProject !== 'General' ? removeProject : undefined
+                    }
+                  />
+                )}
+              </div>
+            )}
+          </div>
+          {!query && taskSurface && (
+            <div className="place-toolbar">
+              <PlaceRow
+                place={place}
+                projects={data.projects}
+                projectCounts={projectCounts}
+                todayCount={todayCount}
+                onPlace={go}
+                onCreate={(name) => addProject(name, {navigate: true, notes: notesView})}
+              />
+              {!notesView && (
+                <DisplayMenu
+                  place={place}
+                  sort={sort}
+                  groupBy={groupBy}
+                  chips={chips}
+                  showCompleted={showCompleted}
+                  onSort={setSort}
+                  onGroupBy={setGroupBy}
+                  onChips={setChips}
+                  onShowCompleted={setShowCompleted}
+                />
+              )}
+              <ActiveChips
+                chips={chips}
+                onRemove={(chip) => setChips((current) => current.filter((item) => item !== chip))}
+                onClear={() => setChips([])}
+              />
+            </div>
+          )}
+          {!query && place.kind === 'project' && (
+            <div className="project-sections" role="group" aria-label="Project content">
+              <button aria-pressed={!notesView} onClick={() => go({kind: 'project', name: place.name})}>
+                Tasks <small>{projectCounts[place.name]}</small>
+              </button>
+              <button
+                aria-pressed={notesView}
+                onClick={() => go({kind: 'project', name: place.name, notes: true})}
+              >
+                Notes <small>{visibleNotes.length}</small>
+              </button>
+            </div>
+          )}
+          {!query && isSmart(place, 'notes') && (
+            <div className="notes-projects">
+              <ProjectPicker
+                label="Filter by project"
+                value=""
+                projects={data.projects}
+                onSelect={(name) => go({kind: 'project', name, notes: true})}
+                onCreate={(name) => addProject(name, {navigate: true, notes: true})}
+              />
+            </div>
+          )}
+          <div hidden={!!query}>
+            <TaskComposer
+              place={place}
+              projects={data.projects}
+              today={today}
+              notesView={notesView}
+              focusSignal={composerFocus}
+              onCreate={saveQuick}
+              onCreateProject={(name) => addProject(name)}
+            />
+            {receipt && (
+              <div className="quick-receipt" role="status">
+                <span>
+                  {receipt.kind === 'note'
+                    ? 'Note'
+                    : receipt.count === 1
+                      ? 'Task'
+                      : receipt.count + ' tasks'}{' '}
+                  added to {receipt.project}
+                </span>
+                <button
+                  onClick={() => {
+                    setReceipt(null);
+                    if (receipt.kind === 'note') openNote(receipt.id);
+                    else if (receipt.count === 1) setSelected(receipt.id);
+                    else go({kind: 'project', name: receipt.project});
+                  }}
+                >
+                  Open
+                </button>
+              </div>
+            )}
+          </div>
+          {query ? (
+            <WorkspaceSearch
+              tasks={tasks}
+              notes={data.notes}
+              query={query}
+              onTask={setSelected}
+              onNote={openNote}
+            />
+          ) : isSmart(place, 'calendar') ? (
+            <WorkroomCalendar
+              tasks={tasks}
+              notes={data.notes}
+              projects={data.projects}
+              now={now}
+              selectedDay={monthDay || today}
+              onSelectDay={setMonthDay}
+              onOpenTask={setSelected}
+              onOpenNote={openNote}
+              onAddForDay={(day) => openCapture('newTask', dueAtForDay(day))}
+              onInbox={() => goSmart('inbox')}
+              onReschedule={(id, day) => {
+                const task = tasks.find((t) => t.id === id);
+                if (!task) return;
+                setCalUndo({
+                  id,
+                  dueAt: task.dueAt,
+                  remindAt: task.remindAt,
+                  notifiedAt: task.notifiedAt,
+                });
+                setUndo(null);
+                patchTask(id, applyDueChange(task, rescheduleToDay(task.dueAt, day)));
+                setToast(
+                  `Moved to ${new Date(`${day}T12:00`).toLocaleDateString('en-US', {weekday: 'short', month: 'short', day: 'numeric'})}.`,
+                );
+              }}
+              onSkip={(id) => {
+                const task = tasks.find((t) => t.id === id);
+                if (!task) return;
+                setCalUndo({
+                  id,
+                  dueAt: task.dueAt,
+                  remindAt: task.remindAt,
+                  notifiedAt: task.notifiedAt,
+                });
+                setUndo(null);
+                patchTask(id, skipRepeat(task));
+                setToast('Skipped this occurrence.');
+              }}
+            />
+          ) : notesView ? (
+            <WorkroomNotes
+              notes={visibleNotes}
+              tasks={tasks}
+              projects={data.projects}
+              selected={noteId}
+              onEdit={patchNote}
+              onSelect={setNoteId}
+              onCreate={addNote}
+              onRemove={removeNote}
+              onProject={(name, id) => addProject(name, {assignToNoteId: id})}
+              onTask={setSelected}
+              onToggle={toggleTask}
+              onActions={(note, items) =>
+                change((d) => ({
+                  ...d,
+                  tasks: withNoteActions(d.tasks, note, items, () => crypto.randomUUID()),
+                }))
+              }
+            />
+          ) : (
+            <div className="task-workspace">
+              <section className="work-list">
+                {grouping && (
+                  <div className="group-select-bar" role="region" aria-label="Combine selected tasks">
+                    <span>{groupPick.length} selected</span>
+                    <input
+                      aria-label="Group name"
+                      value={groupName}
+                      maxLength={80}
+                      placeholder="Group name"
+                      onChange={(e) => setGroupName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          submitGroup();
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="wr-secondary"
+                      disabled={groupPick.length < 2}
+                      onClick={submitGroup}
+                    >
+                      Combine into a group
+                    </button>
+                    <button
+                      type="button"
+                      className="wr-text"
+                      onClick={() => {
+                        setGrouping(false);
+                        setGroupPick([]);
+                        setGroupName('');
+                      }}
+                    >
+                      Done
+                    </button>
+                  </div>
+                )}
+                <TaskGroups
+                  tasks={tasks}
+                  place={place}
+                  chips={chips}
+                  sort={sort}
+                  groupBy={groupBy}
+                  showCompleted={showCompleted}
+                  today={today}
+                  now={now}
+                  renderRow={renderRow}
+                />
+              </section>
+            </div>
+          )}
+          <footer className="wr-footer">
+            <span role="status">{status}</span>
+          </footer>
+        </main>
+      </div>
+      {currentTask && (
+        <Modal
+          title={isMeetingTask(currentTask) ? 'Meeting' : isGroupTask(currentTask) ? 'Group' : 'Task'}
+          onClose={() => setSelected(null)}
+        >
+          <TaskDetails
+            key={currentTask.id}
+            task={currentTask}
+            projects={data.projects}
+            notes={data.notes}
+            actions={isBundleTask(currentTask) ? childTasks(tasks, currentTask.id) : undefined}
+            onChange={(patch) => patchTask(currentTask.id, patch)}
+            onClose={() => setSelected(null)}
+            onDelete={removeTask}
+            onTimer={() => startTimer(currentTask)}
+            onNote={openNote}
+            onShowCalendar={(day) => {
+              setMonthDay(day);
+              setSelected(null);
+              goSmart('calendar');
+            }}
+            onToggleAction={(id) => {
+              const action = tasks.find((t) => t.id === id);
+              if (action) toggleTask(action);
+            }}
+            onOpenAction={setSelected}
+            onCreateProject={(name) => addProject(name, {assignToTaskId: currentTask.id})}
+            onAddAction={addMeetingAction}
+            onUngroup={dissolveGroup}
+            onNeedDue={() => setToast('Set a due date first.')}
+          />
+        </Modal>
+      )}
+      {(modal === 'capture' || modal === 'newTask') && (
+        <CaptureDialog
+          modal={modal}
+          today={today}
+          inToday={isSmart(place, 'today')}
+          project={currentProject || 'General'}
+          projects={data.projects}
+          due={initialDue}
+          onClose={() => setModal(null)}
+          onSave={saveCapture}
+          onProject={addProject}
+          setToast={setToast}
+        />
+      )}
+      {modal === 'project' && (
+        <Modal title="Create a project" onClose={() => setModal(null)}>
+          <form
+            className="capture-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const error = addProject(projectName, {navigate: true});
+              if (error) {
+                setToast(error);
+                return;
+              }
+              setModal(null);
+            }}
+          >
+            <label>
+              Project name
+              <input
+                value={projectName}
+                maxLength={80}
+                onChange={(e) => setProjectName(e.target.value)}
+                required
+                placeholder="e.g. Quarterly planning"
+              />
+            </label>
+            <div className="modal-actions">
+              <button className="wr-primary" type="submit">
+                Create project
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+      {alertsOpen && (
+        <Modal title="Your reminders" onClose={() => setAlertsOpen(false)}>
+          <div className="capture-form">
+            <p className="field-hint">
+              In-app reminders are active while Workroom is open. Desktop notifications: {permission}.
+            </p>
+            <div className="alert-tools">
+              <button className="wr-secondary" onClick={notifyPermission}>
+                Enable desktop notifications
+              </button>
+              <button
+                className="wr-text"
+                onClick={() =>
+                  change((d) => ({...d, alerts: d.alerts.map((a) => ({...a, read: true}))}))
+                }
+              >
+                Mark all read
+              </button>
+            </div>
+            <div className="alert-list">
+              {!data.alerts.length && (
+                <p className="wr-empty">You’re all caught up. Set a reminder in any task.</p>
+              )}
+              {data.alerts.map((a) => (
+                <article key={a.id} className={a.read ? 'read' : ''}>
+                  <Icon name="bell" size={17} />
+                  <div>
+                    <strong>{a.title}</strong>
+                    <small>{new Date(a.at).toLocaleString()}</small>
+                    <div className="alert-tools">
+                      {a.taskId && tasks.some((t) => t.id === a.taskId) && (
+                        <button
+                          className="wr-text"
+                          onClick={() => {
+                            setSelected(a.taskId);
+                            go(tasksPlace());
+                            change((d) => ({
+                              ...d,
+                              alerts: d.alerts.map((x) => (x.id === a.id ? {...x, read: true} : x)),
+                            }));
+                            setAlertsOpen(false);
+                          }}
+                        >
+                          Open task
+                        </button>
+                      )}
+                      {a.taskId && tasks.some((t) => t.id === a.taskId && !t.done) && (
+                        <button
+                          className="wr-text"
+                          onClick={() => {
+                            patchTask(a.taskId!, {
+                              remindAt: toLocalDateTime(new Date(Date.now() + 10 * 60000)),
+                              notifiedAt: '',
+                            });
+                            change((d) => ({
+                              ...d,
+                              alerts: d.alerts.map((x) => (x.id === a.id ? {...x, read: true} : x)),
+                            }));
+                            setToast('Reminder snoozed for 10 minutes.');
+                          }}
+                        >
+                          Snooze 10 min
+                        </button>
+                      )}
+                      {!a.read && (
+                        <button
+                          className="wr-text"
+                          onClick={() =>
+                            change((d) => ({
+                              ...d,
+                              alerts: d.alerts.map((x) => (x.id === a.id ? {...x, read: true} : x)),
+                            }))
+                          }
+                        >
+                          Mark read
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        </Modal>
+      )}
+      {modal === 'settings' && (
+        <Modal title="Your workspace" onClose={() => setModal(null)}>
+          <div className="capture-form">
+            <WorkroomAccount email={email} pending={pending} importDevice={importDevice} />
+            <label>
+              Your name
+              <input
+                value={data.name}
+                maxLength={80}
+                onChange={(e) => change((d) => ({...d, name: e.target.value}))}
+              />
+            </label>
+            <section className="settings-section">
+              <h3>Reminders</h3>
+              <p>
+                Keep Workroom open for reminders and focus alerts. Desktop notifications are optional (
+                {permission}).
+              </p>
+              <button className="wr-secondary" onClick={notifyPermission}>
+                Enable desktop notifications
+              </button>
+            </section>
+            <section className="settings-section">
+              <h3>Backup</h3>
+              <p>
+                {userId
+                  ? 'Tasks and notes sync to your account. Timers and reminder history stay on this device. Export a backup for a separate copy.'
+                  : 'Your work is saved in this browser. Sign in above to sync, or export a separate backup.'}
+              </p>
+              <div className="alert-tools">
+                <button className="wr-secondary" onClick={backup}>
+                  <Icon name="download" size={15} /> Export backup
+                </button>
+                <button className="wr-secondary" onClick={() => importRef.current?.click()}>
+                  {userId ? 'Import backup' : 'Restore backup'}
+                </button>
+              </div>
+              <input
+                ref={importRef}
+                type="file"
+                accept="application/json,.json"
+                hidden
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  try {
+                    if (file.size > 10 * 1024 * 1024) throw Error();
+                    const restored = JSON.parse(await file.text());
+                    if (!isWorkState(restored)) throw Error();
+                    if (
+                      !window.confirm(
+                        userId
+                          ? 'Add this backup to your account? Existing cloud work will be kept.'
+                          : 'Replace this device workspace with the backup? A copy of the current data will be kept in this browser.',
+                      )
+                    )
+                      return;
+                    if (!restoreBackup(restored)) return;
+                    setSelected(restored.tasks.find((t) => !t.done)?.id || null);
+                    setNoteId(restored.notes[0]?.id || null);
+                    setUndo(null);
+                    setToast(userId ? 'Backup added. Waiting for sync.' : 'Workspace restored.');
+                    setModal(null);
+                  } catch {
+                    setToast('Could not restore this file. Use a valid Workroom backup under 10 MB.');
+                  }
+                }}
+              />
+            </section>
+            {(tasks.some((t) => t.sample) || data.notes.some((n) => n.sample)) && (
+              <section className="settings-section">
+                <h3>Make room for your work</h3>
+                <p>Remove the example tasks and notes. Tasks and notes you created will stay.</p>
+                <button
+                  className="wr-secondary"
+                  onClick={() => {
+                    if (!window.confirm('Remove example tasks and notes? Your own items will stay.'))
+                      return;
+                    change((d) => ({
+                      ...d,
+                      tasks: d.tasks
+                        .filter((t) => !t.sample)
+                        .map((t) =>
+                          d.notes.some((n) => n.sample && n.id === t.noteId) ? {...t, noteId: null} : t,
+                        ),
+                      notes: d.notes.filter((n) => !n.sample),
+                      alerts: d.alerts.filter(
+                        (a) => !d.tasks.some((t) => t.sample && t.id === a.taskId),
+                      ),
+                      timer: d.tasks.some((t) => t.sample && t.id === d.timer?.taskId) ? null : d.timer,
+                    }));
+                    setSelected(null);
+                    setNoteId(null);
+                    setToast('Example items removed.');
+                  }}
+                >
+                  Remove examples
+                </button>
+              </section>
+            )}
+          </div>
+        </Modal>
+      )}
+      {data.timer && (
+        <div className="focus-bar" role="region" aria-label="Focus timer">
+          <span className="focus-pulse" />
+          <div>
+            <small>{data.timer.endsAt ? 'FOCUS IN PROGRESS' : 'FOCUS PAUSED'}</small>
+            <strong>{timerTask?.title || 'Focus session'}</strong>
+          </div>
+          <time>{formatTime(timerSeconds)}</time>
+          <button
+            className="wr-icon"
+            aria-label={data.timer.endsAt ? 'Pause timer' : 'Resume timer'}
+            onClick={() =>
+              change((d) => ({
+                ...d,
+                timer: d.timer
+                  ? {
+                      ...d.timer,
+                      remaining: d.timer.endsAt
+                        ? Math.max(0, Math.ceil((d.timer.endsAt - Date.now()) / 1000))
+                        : d.timer.remaining,
+                      endsAt: d.timer.endsAt ? null : Date.now() + d.timer.remaining * 1000,
+                    }
+                  : null,
+              }))
+            }
+          >
+            <Icon name={data.timer.endsAt ? 'pause' : 'play'} />
+          </button>
+          <button
+            className="wr-icon"
+            aria-label="Stop timer"
+            onClick={() => change((d) => ({...d, timer: null}))}
+          >
+            <Icon name="close" />
+          </button>
+        </div>
+      )}
+      {(toast || undo || calUndo || projectUndo) && (
+        <div className="wr-toast" role="status">
+          <span>
+            {toast || (calUndo ? 'Move saved.' : projectUndo ? 'Project deleted.' : 'Task deleted.')}
+          </span>
+          {undo && (
+            <button
+              onClick={() => {
+                change((d) => ({...d, tasks: [...undo, ...d.tasks]}));
+                setSelected(undo[0]?.id || null);
+                setUndo(null);
+                setToast('Task restored.');
+              }}
+            >
+              Undo delete
+            </button>
+          )}
+          {calUndo && (
+            <button
+              onClick={() => {
+                patchTask(calUndo.id, {
+                  dueAt: calUndo.dueAt,
+                  remindAt: calUndo.remindAt,
+                  notifiedAt: calUndo.notifiedAt,
+                });
+                setCalUndo(null);
+                setToast('Move undone.');
+              }}
+            >
+              Undo
+            </button>
+          )}
+          {projectUndo && (
+            <button
+              onClick={() => {
+                change((d) =>
+                  restoreProject(d, projectUndo.name, projectUndo.taskIds, projectUndo.noteIds),
+                );
+                go({kind: 'project', name: projectUndo.name});
+                setProjectUndo(null);
+                setToast('Project restored.');
+              }}
+            >
+              Undo delete
+            </button>
+          )}
+          <button
+            aria-label="Dismiss message"
+            onClick={() => {
+              setToast('');
+              setUndo(null);
+              setCalUndo(null);
+              setProjectUndo(null);
+            }}
+          >
+            <Icon name="close" size={14} />
+          </button>
+        </div>
+      )}
     </div>
-    {currentTask&&!detailsParked&&<Modal title={isMeetingTask(currentTask)?'Meeting':isGroupTask(currentTask)?'Group':'Task'} onClose={()=>setSelected(null)}><TaskDetails key={currentTask.id} task={currentTask} projects={data.projects} notes={data.notes} actions={isBundleTask(currentTask)?childTasks(tasks,currentTask.id):undefined} onChange={patch=>patchTask(currentTask.id,patch)} onClose={()=>setSelected(null)} onDelete={removeTask} onTimer={()=>startTimer(currentTask)} onNote={id=>{setNoteId(id);setDetailsParked(true);goSmart('notes');}} onShowCalendar={day=>{setMonthDay(day);setDetailsParked(true);goSmart('calendar');}} onToggleAction={id=>{const action=tasks.find(t=>t.id===id);if(action)toggleTask(action);}} onOpenAction={id=>{setDetailsParked(false);setSelected(id);}} onCreateProject={name=>addProject(name,{assignToTaskId:currentTask.id})} onAddAction={addMeetingAction} onUngroup={dissolveGroup} onNeedDue={()=>setToast('Set a due date first.')}/></Modal>}
-    {(modal==='capture'||modal==='newTask')&&<Modal title={modal==='capture'?'Capture a meeting':'Capture your next steps'} onClose={()=>setModal(null)} wide><form className="capture-form" onSubmit={e=>{e.preventDefault();saveCapture();}}>{modal==='capture'&&<><label>Meeting title<input value={captureTitle} onChange={e=>setCaptureTitle(e.target.value)} placeholder="e.g. Monday project check-in" maxLength={300}/></label><label>Meeting notes<textarea value={captureNotes} onChange={e=>setCaptureNotes(e.target.value)} placeholder="e.g. Decisions, open questions, and context" rows={3}/></label><label>Meeting date<input type="date" value={captureDatedAt} onChange={e=>setCaptureDatedAt(e.target.value)}/></label></>}<CaptureActionItems value={captureText} onChange={setCaptureText} count={captureCount}/><p className="field-hint">Press Enter for a new action item. Tab indents checklist items and sub-items.</p><details className="capture-options" open={!!captureDue||undefined}><summary><span>Schedule & details</span><Icon name="chevron" size={14}/></summary><div className="capture-fields"><label>Project<ProjectPicker value={captureProject} projects={data.projects} onSelect={setCaptureProject} onCreate={name=>{const error=addProject(name);if(!error)setCaptureProject(name.trim().slice(0,80));return error;}}/></label><label>Priority<select value={capturePriority} onChange={e=>setCapturePriority(e.target.value as Priority)}><option>High</option><option>Medium</option><option>Low</option></select></label><label>Due date<input type="datetime-local" value={captureDue} onChange={e=>setCaptureDue(e.target.value)}/></label><label>Reminder<input type="datetime-local" value={captureReminder} onChange={e=>setCaptureReminder(e.target.value)}/></label></div><ReminderPresets dueAt={captureDue} remindAt={captureReminder} onRemind={setCaptureReminder} onMissingDue={()=>setToast('Set a due date first.')}/></details>{capturePreview.length>0&&<div className="capture-preview"><strong>{modal==='capture'?`1 meeting · ${captureCount} action item${captureCount===1?'':'s'} · ${capturePreview.length-captureCount} checklist items`:`${captureCount} separate task${captureCount===1?'':'s'} · ${capturePreview.length-captureCount} checklist items`}</strong>{groupCapturePreview(capturePreview).map((item,i)=><article className="capture-preview-item" key={i}><div className="capture-preview-main"><span className="capture-preview-num">{i+1}</span><span>{item.title}</span></div>{item.steps.map((step,j)=><div className="capture-preview-step" key={j} style={{paddingLeft:Math.min(step.indent*8,96)}}><Icon name="sub" size={13}/>{step.title}</div>)}</article>)}</div>}<div className="modal-actions"><span>Reminders run while this page is open.</span><button className="wr-primary" disabled={modal==='newTask'?!captureCount:!captureCount&&!captureTitle.trim()&&!captureNotes.trim()} type="submit">{modal==='capture'?'Save meeting & tasks':'Create tasks'}<Icon name="arrow" size={15}/></button></div></form></Modal>}
-    {modal==='project'&&<Modal title="Create a project" onClose={()=>setModal(null)}><form className="capture-form" onSubmit={e=>{e.preventDefault();if(addProject(projectName,{navigate:true}))return;setModal(null);}}><label>Project name<input value={projectName} maxLength={80} onChange={e=>setProjectName(e.target.value)} required placeholder="e.g. Quarterly planning"/></label><div className="modal-actions"><button className="wr-primary" type="submit">Create project</button></div></form></Modal>}
-    {alertsOpen&&<Modal title="Your reminders" onClose={()=>setAlertsOpen(false)}><div className="capture-form"><p className="field-hint">In-app reminders are active while Workroom is open. Desktop notifications: {permission}.</p><div className="alert-tools"><button className="wr-secondary" onClick={notifyPermission}>Enable desktop notifications</button><button className="wr-text" onClick={()=>change(d=>({...d,alerts:d.alerts.map(a=>({...a,read:true}))}))}>Mark all read</button></div><div className="alert-list">{!data.alerts.length&&<p className="wr-empty">You’re all caught up. Set a reminder in any task.</p>}{data.alerts.map(a=><article key={a.id} className={a.read?'read':''}><Icon name="bell" size={17}/><div><strong>{a.title}</strong><small>{new Date(a.at).toLocaleString()}</small><div className="alert-tools">{a.taskId&&tasks.some(t=>t.id===a.taskId)&&<button className="wr-text" onClick={()=>{setSelected(a.taskId);go(tasksPlace());change(d=>({...d,alerts:d.alerts.map(x=>x.id===a.id?{...x,read:true}:x)}));setAlertsOpen(false);}}>Open task</button>}{a.taskId&&tasks.some(t=>t.id===a.taskId&&!t.done)&&<button className="wr-text" onClick={()=>{patchTask(a.taskId!,{remindAt:toLocalDateTime(new Date(Date.now()+10*60000)),notifiedAt:''});change(d=>({...d,alerts:d.alerts.map(x=>x.id===a.id?{...x,read:true}:x)}));setToast('Reminder snoozed for 10 minutes.');}}>Snooze 10 min</button>}{!a.read&&<button className="wr-text" onClick={()=>change(d=>({...d,alerts:d.alerts.map(x=>x.id===a.id?{...x,read:true}:x)}))}>Mark read</button>}</div></div></article>)}</div></div></Modal>}
-    {modal==='settings'&&<Modal title="Your workspace" onClose={()=>setModal(null)}><div className="capture-form"><WorkroomAccount email={email} pending={pending} importDevice={importDevice}/><label>Your name<input value={data.name} maxLength={80} onChange={e=>change(d=>({...d,name:e.target.value}))}/></label><section className="settings-section"><h3>Reminders</h3><p>Keep Workroom open for reminders and focus alerts. Desktop notifications are optional ({permission}).</p><button className="wr-secondary" onClick={notifyPermission}>Enable desktop notifications</button></section><section className="settings-section"><h3>Backup</h3><p>{userId?'Tasks and notes sync to your account. Timers and reminder history stay on this device. Export a backup for a separate copy.':'Your work is saved in this browser. Sign in above to sync, or export a separate backup.'}</p><div className="alert-tools"><button className="wr-secondary" onClick={backup}><Icon name="download" size={15}/> Export backup</button><button className="wr-secondary" onClick={()=>importRef.current?.click()}>{userId?'Import backup':'Restore backup'}</button></div><input ref={importRef} type="file" accept="application/json,.json" hidden onChange={async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;try{if(file.size>10*1024*1024)throw Error();const restored=JSON.parse(await file.text());if(!isWorkState(restored))throw Error();if(!window.confirm(userId?'Add this backup to your account? Existing cloud work will be kept.':'Replace this device workspace with the backup? A copy of the current data will be kept in this browser.'))return;if(!restoreBackup(restored))return;setSelected(restored.tasks.find(t=>!t.done)?.id||null);setNoteId(restored.notes[0]?.id||null);setUndo(null);setToast(userId?'Backup added. Waiting for sync.':'Workspace restored.');setModal(null);}catch{setToast('Could not restore this file. Use a valid Workroom backup under 10 MB.');}}}/></section>{(tasks.some(t=>t.sample)||data.notes.some(n=>n.sample))&&<section className="settings-section"><h3>Make room for your work</h3><p>Remove the example tasks and notes. Tasks and notes you created will stay.</p><button className="wr-secondary" onClick={()=>{if(!window.confirm('Remove example tasks and notes? Your own items will stay.'))return;change(d=>({...d,tasks:d.tasks.filter(t=>!t.sample).map(t=>d.notes.some(n=>n.sample&&n.id===t.noteId)?{...t,noteId:null}:t),notes:d.notes.filter(n=>!n.sample),alerts:d.alerts.filter(a=>!d.tasks.some(t=>t.sample&&t.id===a.taskId)),timer:d.tasks.some(t=>t.sample&&t.id===d.timer?.taskId)?null:d.timer}));setSelected(null);setNoteId(null);setToast('Example items removed.');}}>Remove examples</button></section>}</div></Modal>}
-    {data.timer&&<div className="focus-bar" role="region" aria-label="Focus timer"><span className="focus-pulse"/><div><small>{data.timer.endsAt?'FOCUS IN PROGRESS':'FOCUS PAUSED'}</small><strong>{timerTask?.title||'Focus session'}</strong></div><time>{formatTime(timerSeconds)}</time><button className="wr-icon" aria-label={data.timer.endsAt?'Pause timer':'Resume timer'} onClick={()=>change(d=>({...d,timer:d.timer?{...d.timer,remaining:d.timer.endsAt?Math.max(0,Math.ceil((d.timer.endsAt-Date.now())/1000)):d.timer.remaining,endsAt:d.timer.endsAt?null:Date.now()+d.timer.remaining*1000}:null}))}><Icon name={data.timer.endsAt?'pause':'play'}/></button><button className="wr-icon" aria-label="Stop timer" onClick={()=>change(d=>({...d,timer:null}))}><Icon name="close"/></button></div>}
-    {(toast||undo||calUndo||projectUndo)&&<div className="wr-toast" role="status"><span>{toast||(calUndo?'Move saved.':projectUndo?'Project deleted.':'Task deleted.')}</span>{undo&&<button onClick={()=>{change(d=>({...d,tasks:[...undo,...d.tasks]}));setSelected(undo[0]?.id||null);setUndo(null);setToast('Task restored.');}}>Undo delete</button>}{calUndo&&<button onClick={()=>{patchTask(calUndo.id,{dueAt:calUndo.dueAt,remindAt:calUndo.remindAt,notifiedAt:calUndo.notifiedAt});setCalUndo(null);setToast('Move undone.');}}>Undo</button>}{projectUndo&&<button onClick={()=>{change(d=>restoreProject(d,projectUndo.name,projectUndo.taskIds));go({kind:'project',name:projectUndo.name});setProjectUndo(null);setToast('Project restored.');}}>Undo delete</button>}<button aria-label="Dismiss message" onClick={()=>{setToast('');setUndo(null);setCalUndo(null);setProjectUndo(null);}}><Icon name="close" size={14}/></button></div>}
-  </div>;
+  );
 }

@@ -1,7 +1,7 @@
-import {childTasks, isBundleTask, isMeetingComplete, isRootTask, isTodayEntry, localDateTime, matchesSearch, Priority, rootDueAt, WorkTask} from './workroom';
+import {childTasks, isBundleTask, isMeetingComplete, isRootTask, isTodayEntry, matchesSearch, Priority, rootDueAt, WorkTask} from './workroom';
 
 export type SmartPlace = 'today' | 'inbox' | 'upcoming' | 'tasks' | 'done' | 'notes' | 'calendar';
-export type Place = {kind: 'smart'; id: SmartPlace} | {kind: 'project'; name: string};
+export type Place = {kind: 'smart'; id: SmartPlace} | {kind: 'project'; name: string; notes?: boolean};
 export type FilterChip = 'overdue' | 'dueToday' | 'highPriority' | 'hasReminder';
 export type SortMode = 'recommended' | 'due' | 'newest' | 'priority';
 export type GroupBy = 'none' | 'project' | 'priority' | 'date';
@@ -65,7 +65,12 @@ export function projectNameOf(place: Place): string | null {
 }
 
 export function placeId(place: Place): string {
-  return place.kind === 'project' ? `project:${place.name}` : place.id;
+  if (place.kind === 'smart') return place.id;
+  return (place.notes ? 'project-notes:' : 'project:') + place.name;
+}
+
+export function isNotesPlace(place: Place): boolean {
+  return place.kind === 'project' ? !!place.notes : place.id === 'notes';
 }
 
 export function placeTitle(place: Place, search = ''): string {
@@ -74,6 +79,10 @@ export function placeTitle(place: Place, search = ''): string {
 }
 
 export function parsePlace(value: string, projects: string[] = []): Place {
+  if (value.startsWith('project-notes:')) {
+    const name = value.slice('project-notes:'.length);
+    return projects.includes(name) ? {kind: 'project', name, notes: true} : tasksPlace();
+  }
   if (value.startsWith('project:')) {
     const name = value.slice(8);
     if (projects.includes(name)) return {kind: 'project', name};
@@ -174,9 +183,15 @@ export function matchesFilterChips(task: WorkTask, tasks: WorkTask[], chips: Fil
   });
 }
 
+// An action assigned to a different project from its parent gets its own row there.
+function projectRows(tasks: WorkTask[]): WorkTask[] {
+  const projectById = new Map(tasks.map(task => [task.id, task.project]));
+  return tasks.filter(task => !task.parentId || projectById.get(task.parentId) !== task.project);
+}
+
 export function itemsForPlace(tasks: WorkTask[], place: Place, search: string, today: string): WorkTask[] {
   if (search.trim()) return tasks.filter(task => isRootTask(task) && matchesSearch(task, tasks, search));
-  if (place.kind === 'project') return tasks.filter(task => isRootTask(task) && task.project === place.name);
+  if (place.kind === 'project') return projectRows(tasks).filter(task => task.project === place.name);
   if (place.id === 'today') return tasks.filter(task => isTodayEntry(task, today));
   if (place.id === 'inbox') return tasks.filter(task => isRootTask(task) && !rootDueAt(task, tasks));
   if (place.id === 'upcoming') return tasks.filter(task => isRootTask(task) && !!rootDueAt(task, tasks));
@@ -184,14 +199,15 @@ export function itemsForPlace(tasks: WorkTask[], place: Place, search: string, t
   return tasks.filter(isRootTask);
 }
 
-export function sortItems(items: WorkTask[], tasks: WorkTask[], place: Place, sort: SortMode): WorkTask[] {
+export function sortItems(items: WorkTask[], tasks: WorkTask[], place: Place, sort: SortMode, today = ''): WorkTask[] {
   const mode = effectiveSort(place, sort);
   const dueOf = (task: WorkTask) => rootDueAt(task, tasks) || '9999';
   return [...items].sort((a, b) => {
     if (mode === 'newest') return b.createdAt.localeCompare(a.createdAt);
     if (mode === 'due') return dueOf(a).localeCompare(dueOf(b));
     if (mode === 'priority') return PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] || dueOf(a).localeCompare(dueOf(b));
-    return PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] || dueOf(a).localeCompare(dueOf(b));
+    const planned = (task: WorkTask) => Number(!!today && task.today === today);
+    return planned(b) - planned(a) || b.createdAt.localeCompare(a.createdAt);
   });
 }
 
@@ -232,13 +248,6 @@ export function emptyCopy(place: Place, search: string, hasFilters: boolean): {t
   return {title: 'Nothing here yet.', body: 'Add a task to get started.'};
 }
 
-export function composerDefaults(place: Place): {project: string; dueAt: string; starToday: boolean} {
-  if (place.kind === 'project') return {project: place.name, dueAt: '', starToday: false};
-  if (place.id === 'today') return {project: 'General', dueAt: '', starToday: true};
-  if (place.id === 'upcoming') return {project: 'General', dueAt: localDateTime(), starToday: false};
-  return {project: 'General', dueAt: '', starToday: false};
-}
-
 export function displaySummary(place: Place, sort: SortMode, groupBy: GroupBy, chips: FilterChip[], showCompleted: boolean): string {
   const parts: string[] = [];
   for (const chip of chips) {
@@ -256,9 +265,13 @@ export function displaySummary(place: Place, sort: SortMode, groupBy: GroupBy, c
   return parts.join(' · ');
 }
 
-export function projectOpenCount(tasks: WorkTask[], project: string, today: string): number {
-  const place: Place = {kind: 'project', name: project};
-  return itemsForPlace(tasks, place, '', today).filter(task => itemIsOpen(task, tasks, place)).length;
+export function projectOpenCounts(tasks: WorkTask[], projects: string[]): Record<string, number> {
+  const counts = Object.fromEntries(projects.map(name => [name, 0]));
+  // syncMeetingParents keeps each group's done flag in sync with its children.
+  for (const task of projectRows(tasks)) {
+    if (!task.done) counts[task.project] = (counts[task.project] || 0) + 1;
+  }
+  return counts;
 }
 
 export function buildTaskList(options: {
@@ -273,13 +286,15 @@ export function buildTaskList(options: {
   now: number;
 }): {groups: [string, WorkTask[]][]; filtered: WorkTask[]; openItems: WorkTask[]; completedItems: WorkTask[]} {
   const {tasks, place, search, chips, sort, groupBy, showCompleted, today, now} = options;
-  const filtered = sortItems(itemsForPlace(tasks, place, search, today).filter(task => matchesFilterChips(task, tasks, chips, today, now)), tasks, place, sort);
+  const filtered = sortItems(itemsForPlace(tasks, place, search, today).filter(task => matchesFilterChips(task, tasks, chips, today, now)), tasks, place, sort, today);
   const openItems = isSmart(place, 'done') ? [] : filtered.filter(task => itemIsOpen(task, tasks, place));
   const completedItems = isSmart(place, 'done') ? filtered : filtered.filter(task => !itemIsOpen(task, tasks, place));
   const groups = new Map<string, WorkTask[]>();
   for (const task of openItems) {
     const key = groupKey(task, tasks, place, groupBy, search, today);
-    groups.set(key, [...(groups.get(key) || []), task]);
+    const group = groups.get(key);
+    if (group) group.push(task);
+    else groups.set(key, [task]);
   }
   if ((isSmart(place, 'done') || search || showCompleted) && completedItems.length) {
     groups.set('Completed', completedItems);

@@ -8,12 +8,14 @@ export default function CreateMenu({
   onCaptureMeeting,
   onNewProject,
   onMakeGroup,
+  onDeleteProject,
 }: {
   onAddTask: () => void;
   onAddSeveral: () => void;
   onCaptureMeeting: () => void;
   onNewProject: () => void;
   onMakeGroup: () => void;
+  onDeleteProject?: () => void;
 }) {
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -50,7 +52,7 @@ export default function CreateMenu({
         aria-controls={`${id}-menu`}
         onClick={() => setOpen(current => !current)}
       >
-        <Icon name="plus" size={16}/> Add
+        <Icon name="more" size={16}/> More
       </button>
       {open && (
         <div className="create-menu-panel" id={`${id}-menu`} role="menu">
@@ -59,6 +61,7 @@ export default function CreateMenu({
           <button type="button" role="menuitem" onClick={() => run(onCaptureMeeting)}>Capture meeting</button>
           <button type="button" role="menuitem" onClick={() => run(onMakeGroup)}>Make a group</button>
           <button type="button" role="menuitem" onClick={() => run(onNewProject)}>New project</button>
+          {onDeleteProject && <button type="button" role="menuitem" onClick={() => run(onDeleteProject)}>Delete project</button>}
         </div>
       )}
     </div>

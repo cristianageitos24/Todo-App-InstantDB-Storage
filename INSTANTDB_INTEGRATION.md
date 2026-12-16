@@ -17,7 +17,7 @@ For phone access, use the same hosted app URL on both devices. `localhost:3000` 
 
 - `todos`: existing title/text, completion, dates, follow-up notes, and userId are preserved. Optional fields add project, priority, reminders, minutes, checklist, source note ID and Today date.
 - `workroomNotes`: independent title, body, creation date and userId records.
-- `workroomPreferences`: project names per user.
+- `workroomPreferences` stores the project's name list for each account in the existing `projects` JSON field. The list contains project names followed by an optional `{noteProjects: {noteId: projectName}}` object. Older lists of strings still load. Only changes to names or assignments update this shared field. An older client rewriting the list can clear assignments, so refresh open tabs after updating Workroom.
 - `userProfiles`: existing display name and accent color remain. Name edits update the existing profile.
 - Timers and reminder history are device-local. Reminders run only while the app is open.
 

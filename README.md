@@ -1,36 +1,36 @@
 # Workroom
 
-A local personal work organizer for capturing meetings and turning them into scheduled, actionable tasks.
+Workroom is a personal task list and notebook. Capture a few things at a time, choose what to do today, and use projects to find related tasks and notes.
+
+## Quick capture
+
+- Press **Q** outside an editor to focus quick capture. Type a task and press **Enter**. The field stays ready for another entry.
+- Paste several lines to add one task per nonempty line. **Shift+Enter** starts a new line. Choose **Note** to keep the whole entry together, with the first line as the title.
+- Select **Do today** or use **Ctrl+Enter** (**Cmd+Enter** on Mac) for the current task or batch. In **Today**, new tasks default to today. In other views, the toggle resets after each save.
+- Click a task's star to change today's plan. With **Recommended** sorting, today's picks come first. Unfinished tasks stay in **My tasks** when the local day changes. Stars do not create deadlines or reminders.
+- Use the project button in quick capture to choose or create a project. The selection stays in place as you enter more items. **General** is the default.
+- **My tasks** spans all projects. Click a project name on a task or choose **Projects** to switch between a project's **Tasks** and **Notes**. Use **Display** for filters, grouping, sorting, and completed items.
+- Press **Ctrl+K** or **Cmd+K** to search across projects, tasks, completed work, checklists, and notes. Press **Escape** in the search box to return to your list. Drafts survive searches within the page.
+
+## More options
+
+Open a task for its schedule, reminders, checklist, and focus timer. Use **Calendar** for dated work. **More → Add several** supports indented checklists. **More → Capture meeting** saves a note with linked action items. You can also turn selected note text into linked tasks from the note editor.
 
 ## Run locally
 
 ```sh
 npm install
-npm run build
-npm run start -- --hostname 127.0.0.1 --port 3000
+npm run dev
 ```
 
-Open **http://localhost:3000** consistently. `127.0.0.1:3000` uses different browser storage. For development, use `npm run dev`.
+Open [localhost:3000](http://localhost:3000) and sign in. Use the same hostname each time because browser storage is origin-specific. The app uses the configured InstantDB project by default. Set `NEXT_PUBLIC_INSTANTDB_APP_ID` in `.env.local` to use a different configured project. The previous interface is available at `/legacy`.
 
-## Work through a meeting
+## Saving and syncing
 
-1. Choose **Capture meeting**. Add the meeting title and notes.
-2. Enter one action per line. Indent with spaces or Tab for checklist items; indent again for nested sub-items. Shift+Tab leaves the action field.
-3. Expand **Schedule & details** to choose project, priority, due date, and an optional reminder. The preview shows how many separate tasks will be created.
-4. Save. Each task links back to the meeting note. Click a task to edit its schedule, estimate, context, or checklist in a dialog.
-5. Choose **Focus** for a task timer. Pause, resume, or stop from the timer bar. A running timer continues across reloads; a paused timer stays paused.
-
-The main screen is a simple task list; adding a task keeps you in that list. **View options** holds the extra views, filters, sorting, project creation, and batch task capture. The Inbox shows unscheduled work. Schedule groups tasks by date, Priorities groups by importance, and Completed keeps finished work. Search includes task titles, project names, context, and checklist text. Within Notes, select text and choose **Create task from selection** to create linked tasks.
-
-## Reminders and data
-
-- Reminders and focus completion appear in the notification center. Snooze a task reminder for ten minutes or mark alerts read. Desktop notification permission is optional.
-- **The page must remain open for reminders.** An overdue reminder is delivered when the page is reopened. Browser suspension can delay delivery. Closed-page push notifications are not implemented.
-- Workroom saves to this browser’s localStorage under `workroom.workspace.v2`. There is **no cloud sync** for this workspace.
-- Use workspace settings to export or restore a JSON backup. Restore validates the data and asks before replacing the workspace. Keep a backup before clearing browser data.
-- On first use, a valid Daylight workspace is migrated without deleting its original storage. Existing tasks (including edited examples), notes, intention, and review are preserved.
-- If stored data is invalid or saving fails, the app shows a warning and avoids overwriting it. Export your current work or restore a valid backup through Settings.
-- Fresh workspaces contain labeled examples; Settings can remove examples while retaining items you created.
+- Signed-in changes queue in this browser and sync to the account. Check the footer for sync status. If a quick capture cannot be saved locally, its draft stays in the field for retry. Reloading the page clears unsaved drafts.
+- Settings can export a JSON backup or merge a validated backup into your account. Pending changes, timer state, and alert history are device-specific. Keep Workroom open for reminders.
+- Existing notes without an explicit project use the linked meeting or task's project, falling back to **General**. Deleting a project keeps the tasks and notes in **General**.
+- Project names and note assignments share one account preference. Concurrent edits to that preference use the last write. Refresh older tabs before editing the project list to avoid losing newer assignments.
 
 ## Checks
 
@@ -40,14 +40,4 @@ npx tsc --noEmit
 npm run build
 ```
 
-Tests cover batch capture, nested checklist changes, reminder eligibility/deduplication, backup validation, and Daylight migration. See `VERIFICATION.md` for the browser verification record.
-
-## Source
-
-- `components/Workroom.tsx`: workspace UI, capture, reminders, notes, and local persistence
-- `components/TaskDetails.tsx`: task fields and nested checklists
-- `components/WorkUI.tsx`: icons and accessible dialogs
-- `lib/workroom.ts`: data model, capture parser, checklist operations, migration, validation
-- `app/workroom.css`: responsive Workroom styling
-
-The original InstantDB app remains at `/legacy`; its setup instructions are preserved in `LEGACY.md`. Workroom does not require InstantDB configuration.
+The test runner compiles the domain modules in a temporary directory. Capture, search, Today, project views, backup validation, and sync round trips run with sample data and require no live account.
