@@ -373,3 +373,16 @@ test('places, due-today vs overdue filters, and display grouping stay distinct',
   assert.equal(views.placeTitle({kind:'smart',id:'inbox'}),'No date');
 });
 
+
+test('expanded checklist keeps late additions with their parent and preserves sibling order',()=>{
+  const {checklistRows}=require(join(process.env.WORKROOM_TEST_BUILD,'workroom.js'));
+  const [task]=captureTasks('Plan\n  Draft\n  Send',options,uuid);
+  const draft=task.steps[0];
+  const review={id:uuid(),parentId:draft.id,title:'Review',done:false};
+  task.steps.push(review,{id:uuid(),parentId:review.id,title:'Proofread',done:false});
+  const rows=checklistRows(toggleStep(task.steps,draft.id));
+  assert.deepEqual(rows.map(({step,depth})=>[step.title,depth,step.done]),[
+    ['Draft',0,true],['Review',1,true],['Proofread',2,true],['Send',0,false]
+  ]);
+  assert.deepEqual(checklistRows([]),[]);
+});

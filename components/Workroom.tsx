@@ -57,10 +57,10 @@ export default function Workroom({userId,email}:{userId:string|null;email?:strin
   const empty=emptyCopy(place,search,chips.length>0);
   const todayCount=tasks.filter(t=>isTodayEntry(t,today)&&!t.done).length;
   const projectCounts=Object.fromEntries(data.projects.map(name=>[name,projectOpenCount(tasks,name,today)]));
-  const isRowExpanded=(t:WorkTask)=>!!expanded[t.id]||(!!search&&childTasks(tasks,t.id).some(c=>matchesSearch(c,tasks,search)));
+  const isRowExpanded=(t:WorkTask)=>!!expanded[t.id]||(!!search&&isBundleTask(t)&&childTasks(tasks,t.id).some(c=>matchesSearch(c,tasks,search)));
   const foundNotes=matchingNotes(data.notes,search);
   const capturePreview=parseCapture(captureText);const captureCount=capturePreview.filter((l,i)=>l.indent===0||i===0).length;
-  const renderRow=(t:WorkTask)=><WorkTaskRow key={t.id} task={t} tasks={tasks} notes={data.notes} now={now} today={today} selected={selected} expanded={isRowExpanded(t)} fromTitle={isSmart(place,'today')?parentTaskTitle(t):undefined} when={when} onToggle={toggleTask} onOpen={id=>{setDetailsParked(false);setSelected(id);}} onExpand={id=>setExpanded(e=>({...e,[id]:!e[id]}))} onToday={item=>patchTask(item.id,{today:item.today===today?'':today})} onNote={id=>{setNoteId(id);setDetailsParked(true);goSmart('notes');}} onPriority={(item,priority)=>patchTask(item.id,{priority})} grouping={grouping} picked={groupPick.includes(t.id)} onPick={id=>setGroupPick(current=>current.includes(id)?current.filter(x=>x!==id):[...current,id])}/>;
+  const renderRow=(t:WorkTask)=><WorkTaskRow key={t.id} task={t} tasks={tasks} notes={data.notes} now={now} today={today} selected={selected} isExpanded={isRowExpanded} onStepsChange={patchTask} fromTitle={isSmart(place,'today')?parentTaskTitle(t):undefined} when={when} onToggle={toggleTask} onOpen={id=>{setDetailsParked(false);setSelected(id);}} onExpand={id=>setExpanded(e=>({...e,[id]:!e[id]}))} onToday={item=>patchTask(item.id,{today:item.today===today?'':today})} onNote={id=>{setNoteId(id);setDetailsParked(true);goSmart('notes');}} onPriority={(item,priority)=>patchTask(item.id,{priority})} grouping={grouping} picked={groupPick.includes(t.id)} onPick={id=>setGroupPick(current=>current.includes(id)?current.filter(x=>x!==id):[...current,id])}/>;
   function parentTaskTitle(t:WorkTask){const parent=t.parentId?tasks.find(x=>x.id===t.parentId):undefined;return parent?.title||undefined;}
   const openProjectModal=()=>{setProjectName('');setModal('project');};
   const startGrouping=()=>{setGrouping(true);setGroupPick([]);setGroupName('');};

@@ -1,6 +1,6 @@
 'use client';
 import {useEffect, useId, useRef, useState} from 'react';
-import {bundleProgressLabel, canGroupTask, childTasks, isBundleTask, isMeetingTask, meetingProgress, Priority, WorkNote, WorkTask} from '@/lib/workroom';
+import {canGroupTask, checklistRows, childTasks, isBundleTask, isMeetingTask, toggleStep, Priority, WorkNote, WorkTask} from '@/lib/workroom';
 import {Icon} from './WorkUI';
 
 const PRIORITIES: Priority[] = ['High', 'Medium', 'Low'];
@@ -76,7 +76,7 @@ function PriorityFlag({
 }
 
 export default function WorkTaskRow({
-  task, tasks, notes, now, today, selected, expanded, nested, fromTitle, when,
+  task, tasks, notes, now, today, selected, isExpanded, onStepsChange, nested, fromTitle, when,
   onToggle, onOpen, onExpand, onToday, onNote, onPriority, grouping, picked, onPick,
 }: {
   task: WorkTask;
@@ -85,13 +85,14 @@ export default function WorkTaskRow({
   now: number;
   today: string;
   selected: string | null;
-  expanded?: boolean;
+  isExpanded: (task: WorkTask) => boolean;
+  onStepsChange: (id: string, patch: Pick<WorkTask, 'steps'>) => void;
   nested?: boolean;
   fromTitle?: string;
   when: (value: string, now: number) => string;
   onToggle: (task: WorkTask) => void;
   onOpen: (id: string) => void;
-  onExpand?: (id: string) => void;
+  onExpand: (id: string) => void;
   onToday: (task: WorkTask) => void;
   onNote?: (id: string) => void;
   onPriority: (task: WorkTask, priority: Priority) => void;
@@ -102,10 +103,14 @@ export default function WorkTaskRow({
   const bundle = isBundleTask(task);
   const meeting = isMeetingTask(task);
   const children = bundle ? childTasks(tasks, task.id) : [];
-  const progress = bundle ? meetingProgress(tasks, task.id) : null;
-  const done = bundle ? !!progress && progress.total > 0 && progress.done === progress.total : task.done;
+  const items = bundle ? children : task.steps;
+  const total = items.length;
+  const finished = items.reduce((count, item) => count + Number(item.done), 0);
+  const expandable = bundle || total > 0;
+  const expanded = expandable && isExpanded(task);
+  const done = bundle ? total > 0 && finished === total : task.done;
   const note = task.noteId ? notes.find(n => n.id === task.noteId) : undefined;
-  const percent = progress && progress.total ? Math.round(progress.done / progress.total * 100) : 0;
+  const percent = total ? finished / total * 100 : 0;
   const untitled = meeting ? 'Untitled meeting' : bundle ? 'Untitled group' : 'Untitled task';
   const pickable = !!grouping && canGroupTask(task);
   return (
@@ -122,12 +127,12 @@ export default function WorkTaskRow({
           >{picked && <Icon name="check" size={12}/>}</button>
         )}
         <PriorityFlag title={task.title} priority={task.priority} onChange={priority => onPriority(task, priority)}/>
-        {bundle && (
+        {expandable && (
           <button
             className={`meeting-toggle ${expanded ? 'is-open' : ''}`}
             aria-expanded={!!expanded}
             aria-label={`${expanded ? 'Collapse' : 'Expand'} ${task.title || untitled}`}
-            onClick={() => onExpand?.(task.id)}
+            onClick={() => onExpand(task.id)}
           >
             <Icon name="chevron" size={14}/>
           </button>
@@ -136,12 +141,14 @@ export default function WorkTaskRow({
         <button
           className="work-task-body"
           aria-label={bundle ? `${expanded ? 'Collapse' : 'Expand'} ${task.title}` : `Open task ${task.title}`}
-          onClick={() => bundle ? onExpand?.(task.id) : onOpen(task.id)}
+          onClick={() => bundle ? onExpand(task.id) : onOpen(task.id)}
         >
           <strong>{task.title || untitled}</strong>
-          {bundle && <small className="meeting-count">{bundleProgressLabel(tasks, task.id, meeting ? 'No action items' : 'No tasks')}</small>}
+          {expandable && <small className="meeting-count" aria-live="polite">
+            {total ? `${finished} of ${total} completed` : meeting ? 'No action items' : 'No tasks'}
+          </small>}
           {fromTitle && <small className="meeting-from">from {fromTitle}</small>}
-          {bundle && progress && progress.total > 0 && <span className="meeting-bar" aria-hidden="true"><i style={{width: `${percent}%`}}/></span>}
+          {total > 0 && <span className="meeting-bar" aria-hidden="true"><i style={{width: `${percent}%`}}/></span>}
         </button>
         <div className="task-row-end">
           {meeting && note && onNote && (
@@ -162,6 +169,25 @@ export default function WorkTaskRow({
           <span className={`task-date ${!done && task.dueAt && new Date(task.dueAt).getTime() < now ? 'overdue' : ''}`}>{task.dueAt ? when(task.dueAt, now) : ''}</span>
         </div>
       </div>
+      {!bundle && expanded && (
+        <ul className={nested ? 'row-checklist nested' : 'row-checklist'} aria-label={`Checklist for ${task.title || untitled}`}>
+          {checklistRows(task.steps).map(({step, depth}) => (
+            <li key={step.id} style={{paddingInlineStart: `min(${depth * 18}px, 35%)`}}>
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={step.done}
+                onClick={() => onStepsChange(task.id, {steps: toggleStep(task.steps, step.id)})}
+              >
+                <span className={step.done ? 'wr-check checked' : 'wr-check'} aria-hidden="true">
+                  {step.done && <Icon name="check" size={12}/>}
+                </span>
+                <span className={step.done ? 'struck' : ''}>{step.title || 'Untitled item'}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {bundle && expanded && children.map(child => (
         <WorkTaskRow
           key={child.id}
@@ -172,6 +198,9 @@ export default function WorkTaskRow({
           today={today}
           selected={selected}
           nested
+          isExpanded={isExpanded}
+          onExpand={onExpand}
+          onStepsChange={onStepsChange}
           when={when}
           onToggle={onToggle}
           onOpen={onOpen}

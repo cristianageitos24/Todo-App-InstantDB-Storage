@@ -73,6 +73,24 @@ export function isBundleTask(task: WorkTask): boolean { return isMeetingTask(tas
 export function isRootTask(task: WorkTask): boolean { return !task.parentId; }
 export function canGroupTask(task: WorkTask): boolean { return isRootTask(task) && !isBundleTask(task); }
 export function childTasks(tasks: WorkTask[], parentId: string): WorkTask[] { return tasks.filter(t => t.parentId === parentId); }
+export function checklistRows(steps: Step[]) {
+  const children = new Map<string | null, Step[]>();
+  for (const step of steps) {
+    const siblings = children.get(step.parentId);
+    if (siblings) siblings.push(step);
+    else children.set(step.parentId, [step]);
+  }
+  const rows: {step: Step; depth: number}[] = [];
+  function visit(parentId: string | null, depth: number) {
+    for (const step of children.get(parentId) ?? []) {
+      rows.push({step, depth});
+      visit(step.id, depth + 1);
+    }
+  }
+  visit(null, 0);
+  return rows;
+}
+
 export function meetingProgress(tasks: WorkTask[], parentId: string): {done: number; total: number} {
   const children = childTasks(tasks, parentId);
   return {done: children.filter(t => t.done).length, total: children.length};
